@@ -22,7 +22,7 @@ jobs:
           from huggingface_hub import snapshot_download
           for rid in ["gyoom/UVR-MDX-CoreML", "gyoom-sa/UVR-MDX-CoreML"]:
               try:
-                  snapshot_download(rid, local_dir="mdx", allow_patterns=["UVR_MDXNET_9482.mlpackage/*", "example.mp3", "export/*", "LICENSE"])
+                  snapshot_download(rid, local_dir="mdx", allow_patterns=["UVR-MDX-NET-Inst_HQ_3.mlpackage/*", "example.mp3", "export/*", "LICENSE"])
                   print("OK", rid); break
               except Exception as e:
                   print("échec", rid, e)
@@ -32,11 +32,11 @@ jobs:
       - name: Séparer l'exemple
         run: |
           afconvert -f WAVE -d LEI16@44100 -c 2 mdx/example.mp3 ex.wav
-          python tools/mdx_ref.py ex.wav mdx/UVR_MDXNET_9482.mlpackage
+          N_FFT=6144 OUT=instru DENOISE=1 python tools/mdx_ref.py ex.wav mdx/UVR-MDX-NET-Inst_HQ_3.mlpackage
       - name: Même chose en Swift
         run: |
           swiftc -O StemSeparator.swift tools/stemtest/main.swift -o stemtest
-          ./stemtest ex.wav mdx/UVR_MDXNET_9482.mlpackage voix.wav
+          ./stemtest ex.wav mdx/UVR-MDX-NET-Inst_HQ_3.mlpackage voix.wav
       - uses: actions/upload-artifact@v4
         with:
           name: separation

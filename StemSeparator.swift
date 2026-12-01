@@ -4,38 +4,54 @@ import CoreML
 import Foundation
 
 /// Sépare la voix et l'instrumental d'un morceau, sur l'iPhone, avec un réseau de neurones
-/// (MDX-Net « UVR 9482 », licence MIT) — le même genre de technique qu'Apple Music Sing.
+/// (MDX-Net « UVR Inst HQ 3 », licence MIT) — le même genre de technique qu'Apple Music Sing.
 ///
 /// Le son est découpé en tranches d'environ 6 secondes. Chaque tranche passe en spectre (STFT),
 /// le modèle y retrouve la voix, on revient au son (iSTFT), et l'instrumental = morceau − voix.
 final class StemSeparator {
     static let sampleRate = 44_100.0
-    static let nFFT = 4096
     static let hop = 1024
-    static let dimF = 2048
     static let dimT = 256
     static let chunk = hop * (dimT - 1)
-    static let trim = nFFT / 2
-    static let gen = chunk - 2 * trim
+
+    /// Le modèle utilisé dans l'app : il rend directement l'instrumental.
+    static let modelName = "UVR-MDX-NET-Inst_HQ_3"
+
+    let nFFT: Int
+    let dimF: Int
+    let trim: Int
+    let gen: Int
+    /// Vrai si le modèle rend la voix ; faux s'il rend l'instrumental.
+    let outputIsVoice: Bool
+    /// Deux passages (le son, puis le son inversé) dont on garde la moyenne : moins de grésillements.
+    let denoise: Bool
 
     private let model: MLModel
-    private let fft: FFTSetup
-    private let log2n = vDSP_Length(12)
+    private let forward: vDSP_DFT_Setup
+    private let inverse: vDSP_DFT_Setup
     private let window: [Float]
     /// Somme des fenêtres au carré (pour l'iSTFT), identique pour chaque tranche.
     private let envelope: [Float]
 
-    init(modelURL: URL) throws {
+    init(modelURL: URL, nFFT: Int = 6144, outputIsVoice: Bool = false, denoise: Bool = true) throws {
+        self.nFFT = nFFT
+        dimF = nFFT / 2
+        trim = nFFT / 2
+        gen = Self.chunk - nFFT
+        self.outputIsVoice = outputIsVoice
+        self.denoise = denoise
         let config = MLModelConfiguration()
         // Puce neuronale et processeur : marche aussi quand l'écran est verrouillé (pas le GPU).
         config.computeUnits = .cpuAndNeuralEngine
         let compiled = modelURL.pathExtension == "mlmodelc" ? modelURL : try MLModel.compileModel(at: modelURL)
         model = try MLModel(contentsOf: compiled, configuration: config)
-        guard let setup = vDSP_create_fftsetup(12, FFTRadix(kFFTRadix2)) else {
+        guard let f = vDSP_DFT_zrop_CreateSetup(nil, vDSP_Length(nFFT), .FORWARD),
+              let i = vDSP_DFT_zrop_CreateSetup(f, vDSP_Length(nFFT), .INVERSE) else {
             throw NSError(domain: "Platine", code: 1)
         }
-        fft = setup
-        let n = Self.nFFT
+        forward = f
+        inverse = i
+        let n = nFFT
         window = (0..<n).map { 0.5 - 0.5 * cos(2 * .pi * Float($0) / Float(n)) }
         var env = [Float](repeating: 0, count: n + Self.hop * (Self.dimT - 1))
         for t in 0..<Self.dimT {
@@ -44,32 +60,37 @@ final class StemSeparator {
         envelope = env
     }
 
-    deinit { vDSP_destroy_fftsetup(fft) }
+    deinit {
+        vDSP_DFT_DestroySetup(forward)
+        vDSP_DFT_DestroySetup(inverse)
+    }
 
     /// Le modèle fourni avec l'app.
     static func bundled() throws -> StemSeparator {
-        if let url = Bundle.main.url(forResource: "UVR_MDXNET_9482", withExtension: "mlmodelc") {
+        if let url = Bundle.main.url(forResource: modelName, withExtension: "mlmodelc") {
             return try StemSeparator(modelURL: url)
         }
         throw NSError(domain: "Platine", code: 2, userInfo: [NSLocalizedDescriptionKey: "Modèle de séparation absent"])
     }
 
-    /// Sépare un morceau (stéréo, 44,1 kHz). `emit` reçoit la voix au fur et à mesure, dans l'ordre.
+    /// Sépare un morceau (stéréo, 44,1 kHz). `emit` reçoit la voix au fur et à mesure, dans l'ordre
+    /// (si le modèle rend l'instrumental, la voix = morceau − instrumental).
     func separate(left: [Float], right: [Float],
                   progress: (Double) -> Bool,
                   emit: (_ voiceL: [Float], _ voiceR: [Float]) throws -> Void) throws {
         let n = left.count
-        let pad = Self.gen - n % Self.gen
-        let total = Self.trim + n + pad + Self.trim
+        let pad = gen - n % gen
+        let total = trim + n + pad + trim
         var padL = [Float](repeating: 0, count: total)
         var padR = [Float](repeating: 0, count: total)
-        padL.replaceSubrange(Self.trim..<(Self.trim + n), with: left)
-        padR.replaceSubrange(Self.trim..<(Self.trim + n), with: right)
+        padL.replaceSubrange(trim..<(trim + n), with: left)
+        padR.replaceSubrange(trim..<(trim + n), with: right)
 
-        let input = try MLMultiArray(shape: [1, 4, NSNumber(value: Self.dimF), NSNumber(value: Self.dimT)], dataType: .float16)
+        let input = try MLMultiArray(shape: [1, 4, NSNumber(value: dimF), NSNumber(value: Self.dimT)], dataType: .float16)
+        let flipped = try MLMultiArray(shape: [1, 4, NSNumber(value: dimF), NSNumber(value: Self.dimT)], dataType: .float16)
         var written = 0
         var start = 0
-        let steps = (n + pad) / Self.gen
+        let steps = (n + pad) / gen
         var step = 0
         while start < n + pad {
             guard progress(Double(step) / Double(max(1, steps))) else { throw CancellationError() }
@@ -77,25 +98,45 @@ final class StemSeparator {
             let wr = Array(padR[start..<(start + Self.chunk)])
             stft(wl, into: input, plane: 0)
             stft(wr, into: input, plane: 2)
-            let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["input": input]))
-            guard let y = out.featureValue(for: "output")?.multiArrayValue
-                    ?? out.featureNames.first.flatMap({ out.featureValue(for: $0)?.multiArrayValue }) else {
-                throw NSError(domain: "Platine", code: 3)
+            let y = try predict(input)
+            var yNeg: MLMultiArray?
+            if denoise {
+                // Le même passage avec le son inversé : les grésillements du modèle s'annulent à la moyenne.
+                let a = input.dataPointer.bindMemory(to: Float16.self, capacity: input.count)
+                let b = flipped.dataPointer.bindMemory(to: Float16.self, capacity: flipped.count)
+                for i in 0..<input.count { b[i] = -a[i] }
+                yNeg = try predict(flipped)
             }
-            var vl = istft(y, plane: 0)
-            var vr = istft(y, plane: 2)
+            var vl = istft(y, minus: yNeg, plane: 0)
+            var vr = istft(y, minus: yNeg, plane: 2)
             // On garde le milieu de la tranche (les bords sont moins fiables).
-            vl = Array(vl[Self.trim..<(Self.chunk - Self.trim)])
-            vr = Array(vr[Self.trim..<(Self.chunk - Self.trim)])
-            let keep = min(Self.gen, n - written)
+            vl = Array(vl[trim..<(Self.chunk - trim)])
+            vr = Array(vr[trim..<(Self.chunk - trim)])
+            let keep = min(gen, n - written)
             if keep > 0 {
+                if !outputIsVoice {
+                    // Le modèle a rendu l'instrumental : la voix est ce qui reste.
+                    for i in 0..<keep {
+                        vl[i] = left[written + i] - vl[i]
+                        vr[i] = right[written + i] - vr[i]
+                    }
+                }
                 try emit(Array(vl[0..<keep]), Array(vr[0..<keep]))
                 written += keep
             }
-            start += Self.gen
+            start += gen
             step += 1
         }
         _ = progress(1)
+    }
+
+    private func predict(_ x: MLMultiArray) throws -> MLMultiArray {
+        let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["input": x]))
+        guard let y = out.featureValue(for: "output")?.multiArrayValue
+                ?? out.featureNames.first.flatMap({ out.featureValue(for: $0)?.multiArrayValue }) else {
+            throw NSError(domain: "Platine", code: 3)
+        }
+        return y
     }
 
     // MARK: Spectre
@@ -103,7 +144,9 @@ final class StemSeparator {
     /// STFT d'une tranche (fenêtre de Hann, centrée avec reflet, sans normalisation), rangée dans
     /// deux plans du tableau d'entrée : partie réelle puis imaginaire.
     private func stft(_ x: [Float], into array: MLMultiArray, plane: Int) {
-        let n = Self.nFFT, half = n / 2
+        let n = nFFT, half = n / 2
+        var even = [Float](repeating: 0, count: half)
+        var odd = [Float](repeating: 0, count: half)
         // Reflet aux deux bouts (comme numpy/torch « reflect »).
         var p = [Float](repeating: 0, count: x.count + n)
         for i in 0..<half { p[i] = x[half - i] }
@@ -120,17 +163,13 @@ final class StemSeparator {
             p.withUnsafeBufferPointer { src in
                 vDSP_vmul(src.baseAddress! + base, 1, window, 1, &frame, 1, vDSP_Length(n))
             }
-            re.withUnsafeMutableBufferPointer { rp in
-                im.withUnsafeMutableBufferPointer { ip in
-                    var split = DSPSplitComplex(realp: rp.baseAddress!, imagp: ip.baseAddress!)
-                    frame.withUnsafeBytes { raw in
-                        vDSP_ctoz(raw.bindMemory(to: DSPComplex.self).baseAddress!, 2, &split, 1, vDSP_Length(half))
-                    }
-                    vDSP_fft_zrip(fft, &split, 1, log2n, FFTDirection(FFT_FORWARD))
-                }
+            for i in 0..<half {
+                even[i] = frame[2 * i]
+                odd[i] = frame[2 * i + 1]
             }
+            vDSP_DFT_Execute(forward, even, odd, &re, &im)
             // vDSP rend 2× la transformée ; la case 0 contient aussi la fréquence de Nyquist (ignorée ici).
-            for k in 0..<Self.dimF {
+            for k in 0..<dimF {
                 let r = re[k] * 0.5
                 let i = k == 0 ? 0 : im[k] * 0.5
                 ptr[plane * s[1] + k * s[2] + t * s[3]] = Float16(r)
@@ -140,34 +179,41 @@ final class StemSeparator {
     }
 
     /// Retour au son pour un canal (deux plans de la sortie du modèle), longueur `chunk`.
-    private func istft(_ y: MLMultiArray, plane: Int) -> [Float] {
-        let n = Self.nFFT, half = n / 2
+    private func istft(_ y: MLMultiArray, minus yNeg: MLMultiArray?, plane: Int) -> [Float] {
+        let n = nFFT, half = n / 2
         let s = y.strides.map(\.intValue)
         let isHalf = y.dataType == .float16
         let p16 = isHalf ? y.dataPointer.bindMemory(to: Float16.self, capacity: y.count) : nil
         let p32 = isHalf ? nil : y.dataPointer.bindMemory(to: Float.self, capacity: y.count)
-        func value(_ c: Int, _ k: Int, _ t: Int) -> Float {
+        func raw(_ c: Int, _ k: Int, _ t: Int) -> Float {
             let idx = c * s[1] + k * s[2] + t * s[3]
             return p16.map { Float($0[idx]) } ?? p32![idx]
         }
+        let s2 = yNeg?.strides.map(\.intValue) ?? s
+        let n16 = yNeg.flatMap { $0.dataType == .float16 ? $0.dataPointer.bindMemory(to: Float16.self, capacity: $0.count) : nil }
+        let n32 = yNeg.flatMap { $0.dataType == .float16 ? nil : $0.dataPointer.bindMemory(to: Float.self, capacity: $0.count) }
+        func value(_ c: Int, _ k: Int, _ t: Int) -> Float {
+            guard yNeg != nil else { return raw(c, k, t) }
+            let idx = c * s2[1] + k * s2[2] + t * s2[3]
+            let neg = n16.map { Float($0[idx]) } ?? n32![idx]
+            return 0.5 * (raw(c, k, t) - neg)
+        }
+        var outEven = [Float](repeating: 0, count: n / 2)
+        var outOdd = [Float](repeating: 0, count: n / 2)
         var out = [Float](repeating: 0, count: n + Self.hop * (Self.dimT - 1))
         var re = [Float](repeating: 0, count: half)
         var im = [Float](repeating: 0, count: half)
         var frame = [Float](repeating: 0, count: n)
         let scale = 1 / Float(n)
         for t in 0..<Self.dimT {
-            for k in 0..<Self.dimF {
+            for k in 0..<dimF {
                 re[k] = value(plane, k, t)
                 im[k] = k == 0 ? 0 : value(plane + 1, k, t)
             }
-            re.withUnsafeMutableBufferPointer { rp in
-                im.withUnsafeMutableBufferPointer { ip in
-                    var split = DSPSplitComplex(realp: rp.baseAddress!, imagp: ip.baseAddress!)
-                    vDSP_fft_zrip(fft, &split, 1, log2n, FFTDirection(FFT_INVERSE))
-                    frame.withUnsafeMutableBytes { raw in
-                        vDSP_ztoc(&split, 1, raw.bindMemory(to: DSPComplex.self).baseAddress!, 2, vDSP_Length(half))
-                    }
-                }
+            vDSP_DFT_Execute(inverse, re, im, &outEven, &outOdd)
+            for i in 0..<half {
+                frame[2 * i] = outEven[i]
+                frame[2 * i + 1] = outOdd[i]
             }
             let base = t * Self.hop
             for i in 0..<n { out[base + i] += frame[i] * scale * window[i] }

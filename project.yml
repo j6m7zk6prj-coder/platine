@@ -13,7 +13,7 @@ targets:
     sources:
       - path: Platine
       # Le modèle qui sépare la voix (préparé par GitHub avant la compilation).
-      - path: Models/UVR_MDXNET_9482.mlmodelc
+      - path: Models/UVR-MDX-NET-Inst_HQ_3.mlmodelc
         type: folder
         buildPhase: resources
     info:
@@ -39,7 +39,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.platine.player
-        MARKETING_VERSION: "11.7"
+        MARKETING_VERSION: "11.8"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"

@@ -2,7 +2,10 @@
 Sert à valider sur un Mac (GitHub Actions) le découpage, la STFT et l'iSTFT que l'app refait en Swift."""
 import sys, wave, json, numpy as np
 
-N_FFT, HOP, DIM_F, DIM_T = 4096, 1024, 2048, 256
+import os
+N_FFT = int(os.environ.get("N_FFT", 4096)); HOP = 1024; DIM_F = N_FFT // 2; DIM_T = 256
+OUT_IS_VOICE = os.environ.get("OUT", "voice") == "voice"
+DENOISE = os.environ.get("DENOISE", "0") == "1"
 CHUNK = HOP * (DIM_T - 1)
 TRIM = N_FFT // 2
 GEN = CHUNK - 2 * TRIM
@@ -37,6 +40,9 @@ def separate(mix, model=None):  # mix: (2, n)
             y = x
         else:
             y = list(model.predict({"input": x.astype(np.float16)}).values())[0].astype(np.float64)
+            if DENOISE:
+                y2 = list(model.predict({"input": (-x).astype(np.float16)}).values())[0].astype(np.float64)
+                y = 0.5 * (y - y2)
         Lo = y[0, 0] + 1j * y[0, 1]; Ro = y[0, 2] + 1j * y[0, 3]
         wl, wr = istft(Lo, CHUNK), istft(Ro, CHUNK)
         outs.append(np.stack([wl, wr])[:, TRIM:-TRIM])
@@ -63,8 +69,10 @@ if __name__ == "__main__":
         spec = m.get_spec()
         print("entrées :", [(i.name, list(i.type.multiArrayType.shape)) for i in spec.description.input])
         print("sorties :", [(o.name, list(o.type.multiArrayType.shape)) for o in spec.description.output])
-        voc = separate(mix, m)
-        inst = mix - voc
+        import time; t0 = time.time()
+        est = separate(mix, m)
+        print("durée python :", time.time() - t0)
+        voc, inst = (est, mix - est) if OUT_IS_VOICE else (mix - est, est)
         e = lambda z: float(np.sqrt((z ** 2).mean()))
         print(json.dumps({"rms_mix": e(mix), "rms_voix": e(voc), "rms_instru": e(inst),
                           "corr_voix_mix": float(np.corrcoef(voc.ravel(), mix.ravel())[0, 1])}))

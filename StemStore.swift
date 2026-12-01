@@ -18,15 +18,21 @@ final class StemStore {
     @ObservationIgnored private var waiters: [UUID: [CheckedContinuation<Bool, Never>]] = [:]
 
     nonisolated static let folder: URL = {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let fm = FileManager.default
+        let dir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Stems", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        // Les séparations de l'ancien modèle (moins propres) sont effacées : elles seront refaites.
+        for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where !f.contains("-v2") {
+            try? fm.removeItem(at: dir.appendingPathComponent(f))
+        }
         return dir
     }()
 
     /// Clé d'un morceau : le nom de son fichier audio (il ne change jamais).
     nonisolated static func key(_ audioFile: String) -> String {
-        (audioFile as NSString).deletingPathExtension
+        // « v2 » : séparé avec le meilleur modèle (les anciennes versions sont refaites).
+        (audioFile as NSString).deletingPathExtension + "-v2"
     }
 
     nonisolated static func urls(_ key: String) -> (instru: URL, voice: URL) {
