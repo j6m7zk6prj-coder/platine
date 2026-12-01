@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [platine-9]
-    paths: ['tools/mdx_ref.py', '.github/workflows/model-test.yml']
+    paths: ['tools/**', 'StemSeparator.swift', '.github/workflows/model-test.yml']
 
 jobs:
   test:
@@ -33,6 +33,10 @@ jobs:
         run: |
           afconvert -f WAVE -d LEI16@44100 -c 2 mdx/example.mp3 ex.wav
           python tools/mdx_ref.py ex.wav mdx/UVR_MDXNET_9482.mlpackage
+      - name: Même chose en Swift
+        run: |
+          swiftc -O StemSeparator.swift tools/stemtest/main.swift -o stemtest
+          ./stemtest ex.wav mdx/UVR_MDXNET_9482.mlpackage voix.wav
       - uses: actions/upload-artifact@v4
         with:
           name: separation
