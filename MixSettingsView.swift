@@ -72,6 +72,9 @@ struct MixSettingsView: View {
                 }
 
                 Section {
+                    Toggle(isOn: $settings.mixSync) {
+                        Label("Mix intelligent", systemImage: "metronome")
+                    }
                     Toggle(isOn: $settings.mixInAlbum) {
                         Label("Mixer dans un album", systemImage: "square.stack")
                     }
@@ -92,7 +95,7 @@ struct MixSettingsView: View {
                 } header: {
                     Text("Comme un DJ")
                 } footer: {
-                    Text("« Mixer dans un album » mélange aussi deux morceaux qui se suivent dans le même album. « Entrée » fait démarrer le suivant un peu après son début, pour sauter une intro calme. « Freinage vinyle » ralentit le morceau qui part, comme une platine qu’on arrête.")
+                    Text("« Mix intelligent » mesure le tempo des deux morceaux : le suivant prend la vitesse de l’autre et démarre pile sur un battement, pour que les rythmes restent ensemble pendant le mix. « Mixer dans un album » mélange aussi deux morceaux qui se suivent dans le même album. « Entrée » fait démarrer le suivant un peu après son début, pour sauter une intro calme. « Freinage vinyle » ralentit le morceau qui part, comme une platine qu’on arrête.")
                 }
             }
         }

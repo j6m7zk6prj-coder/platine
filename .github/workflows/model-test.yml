@@ -12,10 +12,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Télécharger le modèle
         run: |
-          pip3 install --break-system-packages -q huggingface_hub coremltools numpy
-          python3 - <<'PY'
+          pip install -q huggingface_hub coremltools numpy
+          python - <<'PY'
           from huggingface_hub import snapshot_download
           for rid in ["gyoom/UVR-MDX-CoreML", "gyoom-sa/UVR-MDX-CoreML"]:
               try:
@@ -29,7 +32,7 @@ jobs:
       - name: Séparer l'exemple
         run: |
           afconvert -f WAVE -d LEI16@44100 -c 2 mdx/example.mp3 ex.wav
-          python3 tools/mdx_ref.py ex.wav mdx/UVR_MDXNET_9482.mlpackage
+          python tools/mdx_ref.py ex.wav mdx/UVR_MDXNET_9482.mlpackage
       - uses: actions/upload-artifact@v4
         with:
           name: separation

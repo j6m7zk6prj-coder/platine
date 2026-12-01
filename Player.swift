@@ -95,6 +95,10 @@ final class Player {
     @ObservationIgnored private var mixTask: Task<Void, Never>?
     /// Vrai pendant qu'un mix DJ est en cours.
     private(set) var mixing = false
+    /// Tempo de la fin de chaque morceau et du début du suivant (mix intelligent).
+    @ObservationIgnored private var tailBeats: [UUID: Beat] = [:]
+    @ObservationIgnored private var headBeats: [String: Beat] = [:]
+    @ObservationIgnored private var analyzing: Set<String> = []
     @ObservationIgnored private var originalQueue: [UUID] = []
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -358,6 +362,7 @@ final class Player {
             SoundEffects.attach(to: item)
             self.player.replaceCurrentItem(with: item)
             self.warmUpcomingLockArtwork()
+            self.prepareBeats()
             self.currentTime = 0
             if autoplay {
                 self.library.recordPlay(id)
@@ -466,6 +471,8 @@ final class Player {
 
     /// Lance le mix quand la fin du morceau approche.
     private func checkMix() {
+        // Le tempo se mesure à mi-morceau, bien avant le mix.
+        if currentTime > 5, currentTime < 6 { prepareBeats() }
         guard !mixing, !manualFade, isPlaying, !isScrubbing, duration > 0,
               repeatMode != .one, !sleepAtTrackEnd else { return }
         let length = max(1, settings.fadeDuration)
@@ -480,6 +487,59 @@ final class Player {
         startMix(length: remaining)
     }
 
+    private func entryPoint(for track: Track, length: Double) -> Double {
+        settings.mixEntry > 0 && track.duration > settings.mixEntry + length * 3 ? settings.mixEntry : 0
+    }
+
+    /// Mesure à l'avance le tempo de la fin de ce morceau et du début du suivant.
+    private func prepareBeats() {
+        guard settings.mixMode == .mix, settings.mixSync, let id = currentID, let t = library.track(id) else { return }
+        let length = max(1, settings.fadeDuration)
+        if tailBeats[id] == nil, !analyzing.contains("tail" + id.uuidString), t.duration > 30 {
+            analyzing.insert("tail" + id.uuidString)
+            let url = library.audioURL(t), dur = t.duration
+            Task { [weak self] in
+                let beat = await TempoAnalyzer.analyze(url: url, from: dur - 45, length: 45)
+                guard let self else { return }
+                self.analyzing.remove("tail" + id.uuidString)
+                if let beat { self.tailBeats[id] = beat }
+            }
+        }
+        if let nextID = peekNext(), let n = library.track(nextID), n.duration > 30 {
+            let entry = entryPoint(for: n, length: length)
+            let key = nextID.uuidString + "@\(Int(entry))"
+            if headBeats[key] == nil, !analyzing.contains(key) {
+                analyzing.insert(key)
+                let url = library.audioURL(n)
+                Task { [weak self] in
+                    let beat = await TempoAnalyzer.analyze(url: url, from: entry, length: 30)
+                    guard let self else { return }
+                    self.analyzing.remove(key)
+                    if let beat { self.headBeats[key] = beat }
+                }
+            }
+        }
+    }
+
+    /// Le réglage du mix calé : vitesse du suivant, instant de départ (fin du morceau actuel)
+    /// et position de départ (début du suivant), chacun sur un battement.
+    private func syncPlan(outgoing: AVPlayer, current: UUID, next: Track, entry: Double)
+        -> (ratio: Double, startOut: Double, startIn: Double)? {
+        guard settings.mixSync, let out = tailBeats[current],
+              let inc = headBeats[next.id.uuidString + "@\(Int(entry))"] else { return nil }
+        var ratio = out.bpm / inc.bpm
+        while ratio > 1.4 { ratio /= 2 }
+        while ratio < 0.71 { ratio *= 2 }
+        // Trop différents : on ne déforme pas le morceau, mix simple.
+        guard abs(ratio - 1) <= 0.08 else { return nil }
+        let now = outgoing.currentTime().seconds
+        guard now.isFinite else { return nil }
+        let startOut = out.next(after: now + 0.25)
+        let startIn = inc.next(after: entry)
+        guard duration - startOut > 1 else { return nil }
+        return (ratio, startOut, startIn)
+    }
+
     private func startMix(length: Double) {
         guard step(auto: true), let track = library.track(queue[index]) else { return }
         let id = track.id
@@ -488,6 +548,7 @@ final class Player {
         fadeTask?.cancel()
 
         // L'ancienne platine continue seule la fin du morceau.
+        let fadingOutID = currentID
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         let outgoing = player
@@ -501,25 +562,42 @@ final class Player {
         item.audioTimePitchAlgorithm = effect.changesPitch ? .varispeed : .timeDomain
         SoundEffects.attach(to: item)
         deck.replaceCurrentItem(with: item)
-        let entry = settings.mixEntry > 0 && track.duration > settings.mixEntry + length * 3 ? settings.mixEntry : 0
-        if entry > 0 { deck.seek(to: CMTime(seconds: entry, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+        let entry = entryPoint(for: track, length: length)
+        let outgoingID = fadingOutID
         deck.volume = 0
         deck.defaultRate = effectiveRate
+        var length = length
+        var wait = 0.0
+        var ratio = 1.0
+        if let outgoingID, let plan = syncPlan(outgoing: outgoing, current: outgoingID, next: track, entry: entry) {
+            // Mix calé : le suivant prend le tempo de l'autre et démarre pile sur un battement des deux.
+            ratio = plan.ratio
+            let outRate = Double(max(outgoing.rate, 0.01))
+            wait = (plan.startOut - outgoing.currentTime().seconds) / outRate
+            length = (duration - plan.startOut) / outRate
+            let host = CMTimeAdd(CMClockGetTime(CMClockGetHostTimeClock()), CMTime(seconds: wait, preferredTimescale: 1_000_000_000))
+            deck.setRate(effectiveRate * Float(ratio), time: CMTime(seconds: plan.startIn, preferredTimescale: 44_100), atHostTime: host)
+        } else {
+            if entry > 0 { deck.seek(to: CMTime(seconds: entry, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+            deck.play()
+        }
         player = deck
         attachTimeObserver()
-        deck.play()
 
         currentID = id
         duration = track.duration
         currentTime = entry
         library.recordPlay(id)
+        prepareBeats()
         warmUpcomingLockArtwork()
         updateNowPlaying()
 
         let curve = settings.mixCurve
         let brake = settings.mixBrake
         let startRate = outgoing.rate
+        let target = effectiveRate
         mixTask = Task { [weak self] in
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
             let steps = max(20, Int(length * 30))
             for i in 1...steps {
                 try? await Task.sleep(nanoseconds: UInt64(length / Double(steps) * 1_000_000_000))
@@ -533,6 +611,16 @@ final class Player {
             }
             guard let self, !Task.isCancelled else { return }
             self.endMix()
+            // Le morceau reprend doucement son propre tempo, maintenant qu'il est seul.
+            if ratio != 1 {
+                let from = target * Float(ratio)
+                for i in 1...40 {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard !Task.isCancelled, self.player === deck, self.isPlaying else { break }
+                    let p = Float(i) / 40
+                    deck.rate = from + (target - from) * p * p * (3 - 2 * p)
+                }
+            }
             if let d = try? await item.asset.load(.duration), d.seconds.isFinite, d.seconds > 0, self.currentID == id {
                 self.duration = d.seconds
                 self.updateNowPlaying()

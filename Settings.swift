@@ -177,6 +177,8 @@ final class AppSettings {
     var mixEntry: Double { didSet { UserDefaults.standard.set(mixEntry, forKey: "mixEntry") } }
     /// Le morceau qui part ralentit, comme un vinyle qu'on freine.
     var mixBrake: Bool { didSet { UserDefaults.standard.set(mixBrake, forKey: "mixBrake") } }
+    /// Mix intelligent : le morceau suivant prend le tempo de l'autre et démarre pile sur un battement.
+    var mixSync: Bool { didSet { UserDefaults.standard.set(mixSync, forKey: "mixSync") } }
     var playbackSpeed: Double { didSet { UserDefaults.standard.set(playbackSpeed, forKey: "playbackSpeed") } }
     var pauseOnDisconnect: Bool { didSet { UserDefaults.standard.set(pauseOnDisconnect, forKey: "pauseOnDisconnect") } }
     var animatedArtwork: Bool { didSet { UserDefaults.standard.set(animatedArtwork, forKey: "animatedArtwork") } }
@@ -232,6 +234,7 @@ final class AppSettings {
         mixInAlbum = d.object(forKey: "mixInAlbum") as? Bool ?? true
         mixEntry = d.object(forKey: "mixEntry") as? Double ?? 0
         mixBrake = d.object(forKey: "mixBrake") as? Bool ?? false
+        mixSync = d.object(forKey: "mixSync") as? Bool ?? true
         playbackSpeed = d.object(forKey: "playbackSpeed") as? Double ?? 1
         pauseOnDisconnect = d.object(forKey: "pauseOnDisconnect") as? Bool ?? true
         animatedArtwork = d.object(forKey: "animatedArtwork") as? Bool ?? true
