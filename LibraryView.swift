@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Accueil de la bibliothèque
 
@@ -9,6 +10,7 @@ struct LibraryHomeView: View {
     @Environment(UIState.self) private var ui
     @State private var showWifi = false
     @State private var showSearch = false
+    @State private var pickFiles = false
     @State private var route: Route?
     enum Route: Hashable, Identifiable { case artists, playlists, songs, favorites; var id: Self { self } }
     /// Taille de la grille : 2 grandes pochettes ou 3 plus petites par ligne.
@@ -45,6 +47,15 @@ struct LibraryHomeView: View {
             }
         }
         .toolbar {
+            // Ajouter des sons : un bouton direct (la fenêtre Fichiers s'ouvre d'ici, sans passer par un menu).
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Depuis Fichiers", systemImage: "folder") { openFiles() }
+                    Button("Par Wi‑Fi depuis le PC", systemImage: "wifi") { showWifi = true }
+                } label: { Image(systemName: "plus") }
+                primaryAction: { openFiles() }
+                .accessibilityLabel("Ajouter des sons")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
                     .accessibilityLabel("Rechercher")
@@ -69,7 +80,7 @@ struct LibraryHomeView: View {
                         }
                     }
                     Section("Importer") {
-                        Button("Depuis Fichiers", systemImage: "folder") { ui.importing = true }
+                        Button("Depuis Fichiers", systemImage: "folder") { openFiles() }
                         Button("Par Wi‑Fi depuis le PC", systemImage: "wifi") { showWifi = true }
                     }
                 } label: { Image(systemName: "ellipsis") }
@@ -77,6 +88,19 @@ struct LibraryHomeView: View {
             }
         }
         .background { AmbientBackground(track: currentTrack, dim: 0.55) }
+        .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.audio, .lrc], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                Task { await library.importFiles(urls) }
+            }
+        }
+    }
+
+    /// Ouvre Fichiers une fois le menu refermé (sinon iOS ignore la demande).
+    private func openFiles() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            pickFiles = true
+        }
     }
 
     /// Toutes les pochettes, en grille, comme un bac à disques.

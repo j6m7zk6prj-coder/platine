@@ -110,7 +110,8 @@ struct SyncedLyricsView: View {
     static let lead = 0.2
 
     var body: some View {
-        let fontSize = settings.lyricsSize.points
+        // Mode Chanter : les paroles passent un peu plus grand, pour chanter dessus.
+        let fontSize = settings.lyricsSize.points * (player.singOn ? 1.1 : 1)
         let tops = lineTops(estimate: fontSize * 1.3)
 
         GeometryReader { geo in

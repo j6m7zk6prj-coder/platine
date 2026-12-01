@@ -114,6 +114,12 @@ final class Player {
     func setSing(_ on: Bool) {
         guard on != singOn else { return }
         singOn = on
+        rememberSing()
+        if on, let id = currentID, let t = library.track(id), StemStore.shared.stems(for: t) != nil {
+            library.message = voiceLevel < 0.01 ? "Instrumental seul" : "Voix baissée"
+        } else if !on {
+            library.message = "Voix normale"
+        }
         if on {
             prepareSingForCurrent()
         } else if singReady {
@@ -125,6 +131,24 @@ final class Player {
         voiceLevel = min(1, max(0, v))
         UserDefaults.standard.set(voiceLevel, forKey: "voiceLevel")
         applyVoiceLevel()
+        rememberSing()
+    }
+
+    /// Chaque son retient s'il a été écouté sans voix (et à quel niveau) : il repart pareil la fois d'après.
+    @ObservationIgnored private var singMemory: [String: Double] =
+        UserDefaults.standard.dictionary(forKey: "singMemory") as? [String: Double] ?? [:]
+
+    private func rememberSing() {
+        guard let id = currentID, let t = library.track(id) else { return }
+        singMemory[t.audioFile] = singOn ? voiceLevel : nil
+        UserDefaults.standard.set(singMemory, forKey: "singMemory")
+    }
+
+    /// Au chargement d'un son : s'il avait été écouté sans voix, on remet le mode Chanter.
+    private func restoreSing(for track: Track) {
+        guard let level = singMemory[track.audioFile] else { return }
+        voiceLevel = level
+        singOn = true
     }
 
     private func applyVoiceLevel() {
@@ -214,9 +238,14 @@ final class Player {
         endMix()
         let at = player.currentTime()
         let wasPlaying = isPlaying
+        // Pendant le changement, le temps reste figé : les paroles ne sautent pas au début.
+        currentTime = at.seconds.isFinite ? at.seconds : currentTime
+        isScrubbing = true
         let item = makeItem(t)
         player.replaceCurrentItem(with: item)
-        player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)
+        player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in self?.isScrubbing = false }
+        }
         if wasPlaying {
             player.volume = 0
             player.playImmediately(atRate: effectiveRate)
@@ -485,6 +514,7 @@ final class Player {
             guard let self else { return }
             if fadeOut { await self.fade(to: 0, duration: 0.18) }
             if Task.isCancelled { return }
+            self.restoreSing(for: track)
             let item = self.makeItem(track)
             self.player.replaceCurrentItem(with: item)
             self.warmUpcomingLockArtwork()
@@ -684,6 +714,7 @@ final class Player {
         // La nouvelle platine prend le morceau suivant.
         let deck = AVPlayer()
         deck.automaticallyWaitsToMinimizeStalling = false
+        restoreSing(for: track)
         let item = makeItem(track)
         deck.replaceCurrentItem(with: item)
         let entry = entryPoint(for: track, length: length)
