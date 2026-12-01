@@ -1,0 +1,38 @@
+name: Test séparation voix
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [platine-9]
+    paths: ['tools/mdx_ref.py', '.github/workflows/model-test.yml']
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Télécharger le modèle
+        run: |
+          pip3 install --break-system-packages -q huggingface_hub coremltools numpy
+          python3 - <<'PY'
+          from huggingface_hub import snapshot_download
+          for rid in ["gyoom/UVR-MDX-CoreML", "gyoom-sa/UVR-MDX-CoreML"]:
+              try:
+                  snapshot_download(rid, local_dir="mdx", allow_patterns=["UVR_MDXNET_9482.mlpackage/*", "example.mp3", "export/*", "LICENSE"])
+                  print("OK", rid); break
+              except Exception as e:
+                  print("échec", rid, e)
+          PY
+          find mdx -type f -exec ls -la {} \;
+          cat mdx/export/*.py 2>/dev/null | head -200 || true
+      - name: Séparer l'exemple
+        run: |
+          afconvert -f WAVE -d LEI16@44100 -c 2 mdx/example.mp3 ex.wav
+          python3 tools/mdx_ref.py ex.wav mdx/UVR_MDXNET_9482.mlpackage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: separation
+          path: |
+            voix.wav
+            instru.wav
