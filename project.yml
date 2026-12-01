@@ -22,6 +22,12 @@ targets:
         UIBackgroundModes: [audio]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # Platine apparaît dans le menu Partager / « Ouvrir dans » pour les sons (Telegram, Fichiers, WhatsApp…).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audio, public.mp3, public.mpeg-4-audio, com.apple.m4a-audio, com.microsoft.waveform-audio, public.aiff-audio, org.xiph.flac]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSPhotoLibraryAddUsageDescription: "Platine enregistre les pochettes que tu choisis dans tes Photos."
         NSLocalNetworkUsageDescription: "Platine reçoit les musiques que tu envoies depuis ton PC sur le même Wi‑Fi."
@@ -29,7 +35,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.platine.player
-        MARKETING_VERSION: "11.3"
+        MARKETING_VERSION: "11.4"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"

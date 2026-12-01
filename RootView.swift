@@ -31,6 +31,24 @@ struct RootView: View {
                 Task { await library.importFiles(urls) }
             }
         }
+        // Un son partagé depuis une autre app (Telegram, WhatsApp, Fichiers…) : il entre dans
+        // la bibliothèque, se complète tout seul (album, pochette, paroles) et se lance.
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            Task {
+                // Déjà rangé par l'import automatique du dossier Platine : rien à refaire.
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard FileManager.default.fileExists(atPath: url.path) else { return }
+                let before = Set(library.tracks.map(\.id))
+                await library.importFiles([url])
+                // Une copie temporaire laissée par iOS dans Documents/Inbox n'est plus utile.
+                if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
+                if let added = library.tracks.first(where: { !before.contains($0.id) }) {
+                    player.play(ids: [added.id])
+                }
+            }
+        }
         .task {
             if settings.autoImport { await library.scanInbox() }
             // Chaque nouvel import est complété tout seul (album, pochette, paroles).
