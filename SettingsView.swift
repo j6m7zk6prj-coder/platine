@@ -32,15 +32,18 @@ struct SettingsView: View {
             }
 
             Section {
-                Toggle("Fondu entre les morceaux", isOn: $settings.fadeTransitions)
-                if settings.fadeTransitions {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("Durée du fondu")
-                            Spacer()
-                            Text("\(Int(settings.fadeDuration)) s").monospacedDigit().foregroundStyle(.secondary)
-                        }
-                        Slider(value: $settings.fadeDuration, in: 1...12, step: 1)
+                NavigationLink {
+                    MixSettingsView()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "dial.medium")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.pink))
+                        Text("Mix et fondu")
+                        Spacer()
+                        Text(settings.mixMode.label).foregroundStyle(.secondary)
                     }
                 }
                 Picker("Vitesse de lecture", selection: Binding(get: { settings.playbackSpeed }, set: { player.setSpeed($0) })) {
@@ -50,7 +53,7 @@ struct SettingsView: View {
             } header: {
                 Text("Lecture")
             } footer: {
-                Text("Le fondu baisse le son à la fin d’un morceau et le remonte au début du suivant.")
+                Text("Choisis comment les morceaux s’enchaînent : normalement, en fondu, ou mixés comme un DJ.")
             }
 
             Section {

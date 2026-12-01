@@ -40,6 +40,58 @@ enum AccentChoice: String, CaseIterable, Identifiable {
     }
 }
 
+/// Ce qui se passe entre deux morceaux.
+enum MixMode: String, CaseIterable, Identifiable {
+    case off, fade, mix
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .off: return "Aucun"
+        case .fade: return "Fondu"
+        case .mix: return "Mix DJ"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .off: return "Les morceaux s’enchaînent normalement, sans fondu."
+        case .fade: return "Le son baisse à la fin d’un morceau, puis remonte au début du suivant."
+        case .mix: return "Le morceau suivant démarre pendant que l’autre se termine : les deux se mélangent, comme un DJ."
+        }
+    }
+}
+
+/// La façon dont les deux morceaux se croisent pendant un mix.
+enum MixCurve: String, CaseIterable, Identifiable {
+    case smooth, linear, swap
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .smooth: return "Douce"
+        case .linear: return "Régulière"
+        case .swap: return "Échange DJ"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .smooth: return "Le volume reste constant pendant tout le mélange."
+        case .linear: return "L’un baisse pendant que l’autre monte, au même rythme."
+        case .swap: return "Le suivant monte vite, puis l’autre est coupé net, comme sur des platines."
+        }
+    }
+    /// Volume du morceau qui part et de celui qui arrive, à l'instant p (0 → 1) du mix.
+    func volumes(_ p: Double) -> (out: Double, in: Double) {
+        let p = min(1, max(0, p))
+        switch self {
+        case .smooth: return (cos(p * .pi / 2), sin(p * .pi / 2))
+        case .linear: return (1 - p, p)
+        case .swap:
+            let up = min(1, p / 0.45), e = up * up * (3 - 2 * up)
+            let down = min(1, max(0, (p - 0.55) / 0.45)), d = down * down * (3 - 2 * down)
+            return (1 - d, e)
+        }
+    }
+}
+
 /// Thème de l'app.
 /// Mode clair ou sombre, en plus du thème choisi.
 enum AppearanceMode: String, CaseIterable, Identifiable {
@@ -117,6 +169,14 @@ final class AppSettings {
 
     var fadeTransitions: Bool { didSet { UserDefaults.standard.set(fadeTransitions, forKey: "fadeTransitions") } }
     var fadeDuration: Double { didSet { UserDefaults.standard.set(fadeDuration, forKey: "fadeDuration") } }
+    var mixMode: MixMode { didSet { UserDefaults.standard.set(mixMode.rawValue, forKey: "mixMode") } }
+    var mixCurve: MixCurve { didSet { UserDefaults.standard.set(mixCurve.rawValue, forKey: "mixCurve") } }
+    /// Mixer aussi deux morceaux qui se suivent dans le même album.
+    var mixInAlbum: Bool { didSet { UserDefaults.standard.set(mixInAlbum, forKey: "mixInAlbum") } }
+    /// Le morceau suivant démarre un peu après son début (pour sauter une intro calme).
+    var mixEntry: Double { didSet { UserDefaults.standard.set(mixEntry, forKey: "mixEntry") } }
+    /// Le morceau qui part ralentit, comme un vinyle qu'on freine.
+    var mixBrake: Bool { didSet { UserDefaults.standard.set(mixBrake, forKey: "mixBrake") } }
     var playbackSpeed: Double { didSet { UserDefaults.standard.set(playbackSpeed, forKey: "playbackSpeed") } }
     var pauseOnDisconnect: Bool { didSet { UserDefaults.standard.set(pauseOnDisconnect, forKey: "pauseOnDisconnect") } }
     var animatedArtwork: Bool { didSet { UserDefaults.standard.set(animatedArtwork, forKey: "animatedArtwork") } }
@@ -166,6 +226,12 @@ final class AppSettings {
         let d = UserDefaults.standard
         fadeTransitions = d.object(forKey: "fadeTransitions") as? Bool ?? false
         fadeDuration = d.object(forKey: "fadeDuration") as? Double ?? 4
+        mixMode = MixMode(rawValue: d.string(forKey: "mixMode") ?? "")
+            ?? ((d.object(forKey: "fadeTransitions") as? Bool ?? false) ? .fade : .off)
+        mixCurve = MixCurve(rawValue: d.string(forKey: "mixCurve") ?? "") ?? .smooth
+        mixInAlbum = d.object(forKey: "mixInAlbum") as? Bool ?? true
+        mixEntry = d.object(forKey: "mixEntry") as? Double ?? 0
+        mixBrake = d.object(forKey: "mixBrake") as? Bool ?? false
         playbackSpeed = d.object(forKey: "playbackSpeed") as? Double ?? 1
         pauseOnDisconnect = d.object(forKey: "pauseOnDisconnect") as? Bool ?? true
         animatedArtwork = d.object(forKey: "animatedArtwork") as? Bool ?? true

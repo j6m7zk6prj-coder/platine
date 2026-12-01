@@ -88,7 +88,13 @@ final class Player {
 
     private let library: Library
     private let settings: AppSettings
-    @ObservationIgnored private let player = AVPlayer()
+    /// La platine qui joue le morceau en cours. Pendant un mix, une deuxième platine (`fadingOut`)
+    /// termine le morceau d'avant pendant que celle-ci lance le suivant.
+    @ObservationIgnored private var player = AVPlayer()
+    @ObservationIgnored private var fadingOut: AVPlayer?
+    @ObservationIgnored private var mixTask: Task<Void, Never>?
+    /// Vrai pendant qu'un mix DJ est en cours.
+    private(set) var mixing = false
     @ObservationIgnored private var originalQueue: [UUID] = []
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -145,6 +151,7 @@ final class Player {
     }
 
     func pause(fade: Double = 0.22) {
+        endMix()
         isPlaying = false
         updateNowPlaying()
         fadeTask?.cancel()
@@ -176,6 +183,7 @@ final class Player {
     }
 
     func seek(to seconds: Double) {
+        endMix()
         currentTime = seconds
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in self?.updateNowPlaying() }
@@ -263,6 +271,7 @@ final class Player {
     }
 
     func stopAll() {
+        endMix()
         fadeTask?.cancel()
         player.pause()
         player.replaceCurrentItem(with: nil)
@@ -332,6 +341,7 @@ final class Player {
             if queue.indices.contains(index) { load(queue[index], autoplay: autoplay) } else { stopAll() }
             return
         }
+        endMix()
         let fadeOut = isPlaying && player.rate > 0
         fadeTask?.cancel()
         currentID = id
@@ -393,7 +403,8 @@ final class Player {
     /// Baisse le son à la fin d'un morceau et le remonte au début du suivant.
     private func applyTransitionFade() {
         guard !manualFade, isPlaying else { return }
-        guard settings.fadeTransitions, duration > 0 else {
+        if settings.mixMode == .mix { checkMix(); return }
+        guard settings.mixMode == .fade, duration > 0 else {
             if player.volume != 1 { player.volume = 1 }
             return
         }
@@ -411,7 +422,13 @@ final class Player {
     }
 
     private func advance(auto: Bool) {
-        guard !queue.isEmpty || !upNext.isEmpty else { return }
+        guard step(auto: auto) else { return }
+        load(queue[index], autoplay: auto ? true : isPlaying)
+    }
+
+    /// Passe au morceau suivant dans la file (sans le charger). Faux si la lecture doit s'arrêter.
+    private func step(auto: Bool) -> Bool {
+        guard !queue.isEmpty || !upNext.isEmpty else { return false }
         if !upNext.isEmpty {
             let id = upNext.removeFirst()
             if queue.isEmpty {
@@ -430,11 +447,110 @@ final class Player {
             player.pause()
             seek(to: 0)
             updateNowPlaying()
-            return
+            return false
         } else {
             index = 0
         }
-        load(queue[index], autoplay: auto ? true : isPlaying)
+        return true
+    }
+
+    /// Le morceau qui viendra après celui-ci, sans rien changer.
+    private func peekNext() -> UUID? {
+        if let id = upNext.first { return id }
+        if index + 1 < queue.count { return queue[index + 1] }
+        if repeatMode == .all, !queue.isEmpty { return queue[0] }
+        return nil
+    }
+
+    // MARK: Mix DJ
+
+    /// Lance le mix quand la fin du morceau approche.
+    private func checkMix() {
+        guard !mixing, !manualFade, isPlaying, !isScrubbing, duration > 0,
+              repeatMode != .one, !sleepAtTrackEnd else { return }
+        let length = max(1, settings.fadeDuration)
+        // Un morceau trop court pour mixer s'enchaîne normalement.
+        guard duration > length * 2.5 else { return }
+        let remaining = duration - currentTime
+        guard remaining <= length, remaining > 0.3 else { return }
+        guard let nextID = peekNext(), let next = library.track(nextID),
+              let current = currentID.flatMap({ library.track($0) }) else { return }
+        // Deux morceaux d'un même album : seulement si tu l'as autorisé.
+        if !settings.mixInAlbum, !current.album.isEmpty, current.albumKey == next.albumKey { return }
+        startMix(length: remaining)
+    }
+
+    private func startMix(length: Double) {
+        guard step(auto: true), let track = library.track(queue[index]) else { return }
+        let id = track.id
+        mixing = true
+        manualFade = true
+        fadeTask?.cancel()
+
+        // L'ancienne platine continue seule la fin du morceau.
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        let outgoing = player
+        fadingOut = outgoing
+
+        // La nouvelle platine prend le morceau suivant.
+        let deck = AVPlayer()
+        deck.automaticallyWaitsToMinimizeStalling = false
+        let item = AVPlayerItem(asset: AVURLAsset(url: library.audioURL(track),
+                                                  options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+        item.audioTimePitchAlgorithm = effect.changesPitch ? .varispeed : .timeDomain
+        SoundEffects.attach(to: item)
+        deck.replaceCurrentItem(with: item)
+        let entry = settings.mixEntry > 0 && track.duration > settings.mixEntry + length * 3 ? settings.mixEntry : 0
+        if entry > 0 { deck.seek(to: CMTime(seconds: entry, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+        deck.volume = 0
+        deck.defaultRate = effectiveRate
+        player = deck
+        attachTimeObserver()
+        deck.play()
+
+        currentID = id
+        duration = track.duration
+        currentTime = entry
+        library.recordPlay(id)
+        warmUpcomingLockArtwork()
+        updateNowPlaying()
+
+        let curve = settings.mixCurve
+        let brake = settings.mixBrake
+        let startRate = outgoing.rate
+        mixTask = Task { [weak self] in
+            let steps = max(20, Int(length * 30))
+            for i in 1...steps {
+                try? await Task.sleep(nanoseconds: UInt64(length / Double(steps) * 1_000_000_000))
+                guard let self, !Task.isCancelled else { return }
+                let v = curve.volumes(Double(i) / Double(steps))
+                outgoing.volume = Float(v.out)
+                deck.volume = Float(v.in)
+                // Freinage : le morceau qui part ralentit doucement, comme un vinyle.
+                if brake, startRate > 0 { outgoing.rate = startRate * Float(1 - 0.25 * Double(i) / Double(steps)) }
+                _ = self
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.endMix()
+            if let d = try? await item.asset.load(.duration), d.seconds.isFinite, d.seconds > 0, self.currentID == id {
+                self.duration = d.seconds
+                self.updateNowPlaying()
+            }
+        }
+    }
+
+    /// Termine le mix tout de suite : l'ancien morceau s'arrête, le nouveau joue à plein volume.
+    private func endMix() {
+        guard mixing || fadingOut != nil else { return }
+        mixTask?.cancel()
+        mixTask = nil
+        fadingOut?.pause()
+        fadingOut?.replaceCurrentItem(with: nil)
+        fadingOut = nil
+        mixing = false
+        manualFade = false
+        if isPlaying { player.volume = 1 }
     }
 
     private func trackEnded() {
@@ -481,7 +597,7 @@ final class Player {
         updateNowPlaying()
     }
 
-    private func observe() {
+    private func attachTimeObserver() {
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
                 guard let self, time.seconds.isFinite else { return }
@@ -489,6 +605,10 @@ final class Player {
                 self.applyTransitionFade()
             }
         }
+    }
+
+    private func observe() {
+        attachTimeObserver()
 
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
