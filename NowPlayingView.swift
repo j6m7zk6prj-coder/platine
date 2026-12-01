@@ -118,6 +118,11 @@ struct NowPlayingView: View {
             LyricsPane(track: t, onInteract: pokeControls)
                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
                 .simultaneousGesture(TapGesture().onEnded { pokeControls() })
+                // Comme Apple Music Sing : le micro en haut à droite baisse la voix.
+                .overlay(alignment: .topTrailing) {
+                    SingControl(track: t)
+                        .padding(.top, 6)
+                }
         } else if queueOpen, let t = track {
             // Comme Musique : la pochette rétrécit en haut à gauche et la file apparaît dessous.
             lyricsHeader(t)
@@ -811,5 +816,106 @@ struct LyricsBackdrop: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+}
+
+
+/// Le bouton micro des paroles : touche pour chanter (la voix baisse), fais glisser la jauge pour régler la voix.
+struct SingControl: View {
+    let track: Track
+    @Environment(Player.self) private var player
+    @Environment(AppSettings.self) private var settings
+    @State private var dragStart: Double?
+
+    private var preparing: Double? { StemStore.shared.progress[track.id] }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Button {
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { player.setSing(!player.singOn) }
+            } label: {
+                ZStack {
+                    Image(systemName: player.singOn ? "music.mic.circle.fill" : "music.mic")
+                        .font(.system(size: player.singOn ? 30 : 19, weight: .medium))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.white)
+                        .contentTransition(.symbolEffect(.replace))
+                    if let p = preparing, player.singOn {
+                        Circle()
+                            .trim(from: 0, to: max(0.03, p))
+                            .stroke(.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .frame(width: 38, height: 38)
+                            .animation(.linear(duration: 0.3), value: p)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .glassCircle()
+            }
+            .buttonStyle(PressStyle())
+            .sensoryFeedback(trigger: player.singOn) { _, _ in settings.haptics ? .impact(weight: .light) : nil }
+            .accessibilityLabel(player.singOn ? "Arrêter le mode chant" : "Chanter : baisser la voix")
+
+            if player.singOn {
+                if let p = preparing {
+                    Text("Préparation\n\(Int(p * 100)) %")
+                        .font(.caption2.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .monospacedDigit()
+                        .transition(.opacity)
+                } else if StemStore.shared.failed.contains(track.id) {
+                    Text("Impossible\nsur ce son")
+                        .font(.caption2.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white.opacity(0.8))
+                } else {
+                    voiceSlider
+                        .transition(.scale(scale: 0.6, anchor: .top).combined(with: .opacity))
+                }
+            }
+        }
+        .padding(.trailing, 2)
+    }
+
+    /// Jauge verticale du volume de la voix, comme dans Musique.
+    private var voiceSlider: some View {
+        let height: CGFloat = 150
+        return VStack(spacing: 6) {
+            ZStack(alignment: .bottom) {
+                Capsule().fill(.white.opacity(0.18))
+                Capsule()
+                    .fill(.white)
+                    .frame(height: max(8, height * player.voiceLevel))
+            }
+            .frame(width: 40, height: height)
+            .clipShape(Capsule())
+            .overlay(alignment: .bottom) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(player.voiceLevel > 0.12 ? Color.black.opacity(0.7) : Color.white)
+                    .padding(.bottom, 10)
+            }
+            .contentShape(Capsule())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        if dragStart == nil { dragStart = player.voiceLevel }
+                        player.setVoiceLevel((dragStart ?? 0) - Double(g.translation.height / height))
+                    }
+                    .onEnded { _ in dragStart = nil }
+            )
+            .sensoryFeedback(trigger: player.voiceLevel == 0) { _, now in now && settings.haptics ? .selection : nil }
+            Text("Voix \(Int(player.voiceLevel * 100)) %")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.8))
+                .monospacedDigit()
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Volume de la voix")
+        .accessibilityValue("\(Int(player.voiceLevel * 100)) %")
+        .accessibilityAdjustableAction { dir in
+            player.setVoiceLevel(player.voiceLevel + (dir == .increment ? 0.1 : -0.1))
+        }
     }
 }

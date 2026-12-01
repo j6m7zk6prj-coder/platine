@@ -99,6 +99,132 @@ final class Player {
     @ObservationIgnored private var tailBeats: [UUID: Beat] = [:]
     @ObservationIgnored private var headBeats: [String: Beat] = [:]
     @ObservationIgnored private var analyzing: Set<String> = []
+
+    // MARK: Chanter (comme Apple Music Sing)
+
+    /// Mode karaoké : la voix est baissée (instrumental + un peu de voix, réglable).
+    private(set) var singOn = false
+    /// Volume de la voix en mode karaoké (0 = instrumental seul).
+    private(set) var voiceLevel: Double = UserDefaults.standard.object(forKey: "voiceLevel") as? Double ?? 0.12
+    /// Vrai quand le morceau en cours joue vraiment en version séparée.
+    private(set) var singReady = false
+    @ObservationIgnored private var voiceTrack: AVCompositionTrack?
+    @ObservationIgnored private var instruTrack: AVCompositionTrack?
+
+    func setSing(_ on: Bool) {
+        guard on != singOn else { return }
+        singOn = on
+        if on {
+            prepareSingForCurrent()
+        } else if singReady {
+            swapItemKeepingPosition()
+        }
+    }
+
+    func setVoiceLevel(_ v: Double) {
+        voiceLevel = min(1, max(0, v))
+        UserDefaults.standard.set(voiceLevel, forKey: "voiceLevel")
+        applyVoiceLevel()
+    }
+
+    private func applyVoiceLevel() {
+        guard singReady, let item = player.currentItem, let voiceTrack, let instruTrack else { return }
+        item.audioMix = Self.karaokeMix(voice: voiceTrack, instru: instruTrack, level: Float(voiceLevel))
+    }
+
+    private static func karaokeMix(voice: AVCompositionTrack, instru: AVCompositionTrack, level: Float) -> AVAudioMix {
+        let v = AVMutableAudioMixInputParameters(track: voice)
+        v.setVolume(level, at: .zero)
+        let i = AVMutableAudioMixInputParameters(track: instru)
+        i.setVolume(1, at: .zero)
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [v, i]
+        return mix
+    }
+
+    /// Prépare l'instrumental du morceau en cours (puis du suivant), et bascule dès qu'il est prêt.
+    private func prepareSingForCurrent() {
+        guard singOn, let id = currentID, let t = library.track(id) else { return }
+        if StemStore.shared.stems(for: t) != nil {
+            if !singReady { swapItemKeepingPosition() }
+            prepareSingForNext()
+            return
+        }
+        let url = library.audioURL(t)
+        Task { [weak self] in
+            let ok = await StemStore.shared.prepare(t, audioURL: url)
+            guard let self, ok, self.singOn, self.currentID == id, !self.singReady else { return }
+            self.swapItemKeepingPosition()
+            self.prepareSingForNext()
+        }
+    }
+
+    private func prepareSingForNext() {
+        guard singOn, let nextID = peekNext(), let n = library.track(nextID),
+              StemStore.shared.stems(for: n) == nil else { return }
+        let url = library.audioURL(n)
+        Task { await StemStore.shared.prepare(n, audioURL: url) }
+    }
+
+    /// Le morceau à jouer : la version karaoké si elle est prête et demandée, sinon l'original.
+    private func makeItem(_ track: Track) -> AVPlayerItem {
+        if singOn, let stems = StemStore.shared.stems(for: track), let item = karaokeItem(stems) {
+            singReady = true
+            return item
+        }
+        singReady = false
+        voiceTrack = nil
+        instruTrack = nil
+        // Temps exact (MP3 et FLAC) : sans ça, un saut dans le morceau tombe à côté et les paroles sont décalées.
+        let item = AVPlayerItem(asset: AVURLAsset(url: library.audioURL(track),
+                                                  options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+        item.audioTimePitchAlgorithm = effect.changesPitch ? .varispeed : .timeDomain
+        SoundEffects.attach(to: item)
+        return item
+    }
+
+    private func karaokeItem(_ stems: (instru: URL, voice: URL)) -> AVPlayerItem? {
+        let opts = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
+        let instru = AVURLAsset(url: stems.instru, options: opts)
+        let voice = AVURLAsset(url: stems.voice, options: opts)
+        guard let it = instru.tracks(withMediaType: .audio).first,
+              let vt = voice.tracks(withMediaType: .audio).first else { return nil }
+        let comp = AVMutableComposition()
+        guard let ci = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid),
+              let cv = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
+        do {
+            try ci.insertTimeRange(CMTimeRange(start: .zero, duration: instru.duration), of: it, at: .zero)
+            try cv.insertTimeRange(CMTimeRange(start: .zero, duration: voice.duration), of: vt, at: .zero)
+        } catch { return nil }
+        let item = AVPlayerItem(asset: comp)
+        item.audioTimePitchAlgorithm = effect.changesPitch ? .varispeed : .timeDomain
+        item.audioMix = Self.karaokeMix(voice: cv, instru: ci, level: Float(voiceLevel))
+        voiceTrack = cv
+        instruTrack = ci
+        return item
+    }
+
+    /// Change de version (karaoké ↔ original) sans perdre l'endroit où on en est.
+    private func swapItemKeepingPosition() {
+        guard let id = currentID, let t = library.track(id) else { return }
+        endMix()
+        let at = player.currentTime()
+        let wasPlaying = isPlaying
+        let item = makeItem(t)
+        player.replaceCurrentItem(with: item)
+        player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)
+        if wasPlaying {
+            player.volume = 0
+            player.playImmediately(atRate: effectiveRate)
+            manualFade = true
+            fadeTask?.cancel()
+            fadeTask = Task { [weak self] in
+                guard let self else { return }
+                await self.fade(to: 1, duration: 0.3)
+                if !Task.isCancelled { self.manualFade = false }
+            }
+        }
+    }
     @ObservationIgnored private var originalQueue: [UUID] = []
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -355,14 +481,11 @@ final class Player {
             guard let self else { return }
             if fadeOut { await self.fade(to: 0, duration: 0.18) }
             if Task.isCancelled { return }
-            // Temps exact (MP3 et FLAC) : sans ça, un saut dans le morceau tombe à côté et les paroles sont décalées.
-            let item = AVPlayerItem(asset: AVURLAsset(url: self.library.audioURL(track),
-                                                      options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
-            item.audioTimePitchAlgorithm = self.effect.changesPitch ? .varispeed : .timeDomain
-            SoundEffects.attach(to: item)
+            let item = self.makeItem(track)
             self.player.replaceCurrentItem(with: item)
             self.warmUpcomingLockArtwork()
             self.prepareBeats()
+            self.prepareSingForCurrent()
             self.currentTime = 0
             if autoplay {
                 self.library.recordPlay(id)
@@ -557,10 +680,7 @@ final class Player {
         // La nouvelle platine prend le morceau suivant.
         let deck = AVPlayer()
         deck.automaticallyWaitsToMinimizeStalling = false
-        let item = AVPlayerItem(asset: AVURLAsset(url: library.audioURL(track),
-                                                  options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
-        item.audioTimePitchAlgorithm = effect.changesPitch ? .varispeed : .timeDomain
-        SoundEffects.attach(to: item)
+        let item = makeItem(track)
         deck.replaceCurrentItem(with: item)
         let entry = entryPoint(for: track, length: length)
         let outgoingID = fadingOutID
@@ -589,6 +709,7 @@ final class Player {
         currentTime = entry
         library.recordPlay(id)
         prepareBeats()
+        prepareSingForCurrent()
         warmUpcomingLockArtwork()
         updateNowPlaying()
 

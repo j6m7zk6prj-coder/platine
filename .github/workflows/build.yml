@@ -50,6 +50,14 @@ jobs:
           sudo xcode-select -s "$XC"
           xcodebuild -version
 
+      - name: Modèle de séparation voix / instrumental
+        run: |
+          pip3 install --break-system-packages -q huggingface_hub
+          python3 -c "from huggingface_hub import snapshot_download; snapshot_download('gyoom/UVR-MDX-CoreML', local_dir='mdx', allow_patterns=['UVR_MDXNET_9482.mlpackage/*', 'LICENSE'])"
+          mkdir -p Models
+          xcrun coremlcompiler compile mdx/UVR_MDXNET_9482.mlpackage Models/
+          ls -la Models/UVR_MDXNET_9482.mlmodelc
+
       - name: Installer XcodeGen
         run: brew install xcodegen
 
