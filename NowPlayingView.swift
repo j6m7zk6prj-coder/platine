@@ -300,6 +300,25 @@ struct NowPlayingView: View {
                     Button("Effets : " + player.effect.title, systemImage: "dial.medium") {
                         showEffects = true
                     }
+                    // Comme Apple Music Sing : enlever ou baisser la voix (l'IA sépare la voix et l'instru).
+                    Menu {
+                        Picker("Voix", selection: Binding(
+                            get: { !player.singOn ? 2 : (player.voiceLevel < 0.01 ? 0 : 1) },
+                            set: { choice in
+                                switch choice {
+                                case 0: player.setVoiceLevel(0); player.setSing(true)
+                                case 1: if player.voiceLevel < 0.01 || player.voiceLevel > 0.6 { player.setVoiceLevel(0.12) }; player.setSing(true)
+                                default: player.setSing(false)
+                                }
+                            })) {
+                            Label("Voix normale", systemImage: "person.wave.2").tag(2)
+                            Label("Voix baissée", systemImage: "music.mic").tag(1)
+                            Label("Instrumental seul", systemImage: "pianokeys").tag(0)
+                        }
+                    } label: {
+                        Label("Voix : " + (!player.singOn ? "Normale" : (player.voiceLevel < 0.01 ? "Retirée" : "Baissée")),
+                              systemImage: "music.mic")
+                    }
                     Divider()
                     Button("Changer la pochette", systemImage: "photo.on.rectangle") {
                         editing = EditTarget(id: t.id)

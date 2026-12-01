@@ -151,9 +151,13 @@ final class Player {
             return
         }
         let url = library.audioURL(t)
+        if !StemStore.shared.isPreparing(id) { library.message = "Séparation de la voix… (environ 1 min)" }
         Task { [weak self] in
             let ok = await StemStore.shared.prepare(t, audioURL: url)
-            guard let self, ok, self.singOn, self.currentID == id, !self.singReady else { return }
+            guard let self else { return }
+            if !ok, self.singOn, self.currentID == id { self.library.message = "Impossible de séparer la voix de ce son" }
+            guard ok, self.singOn, self.currentID == id, !self.singReady else { return }
+            self.library.message = self.voiceLevel < 0.01 ? "Instrumental prêt" : "Voix baissée"
             self.swapItemKeepingPosition()
             self.prepareSingForNext()
         }
