@@ -105,10 +105,8 @@ extension RootView {
                 }
             }
             // Comme Musique : le mini-lecteur est posé sur la barre d'onglets par iOS lui-même.
-            // Il ne bouge plus quand on fait défiler ou qu'on change de page.
-            .tabViewBottomAccessory {
-                AccessoryPlayer { ui.showPlayer = true }
-            }
+            // Il ne bouge plus quand on fait défiler ou qu'on change de page. Pas dans Découvrir (plein écran).
+            .modifier(PlayerAccessory(enabled: selection.wrappedValue != 4) { ui.showPlayer = true })
         } else {
             legacyTabs(selection: selection)
         }
@@ -234,6 +232,22 @@ struct AccessoryPlayer: View {
 }
 #endif
 
+#if compiler(>=6.2)
+@available(iOS 26.0, *)
+struct PlayerAccessory: ViewModifier {
+    let enabled: Bool
+    var open: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: enabled) { AccessoryPlayer(onOpen: open) }
+        } else {
+            content.tabViewBottomAccessory { AccessoryPlayer(onOpen: open) }
+        }
+    }
+}
+#endif
+
 /// Place le mini-lecteur au-dessus de la barre d'onglets.
 struct MiniPlayerInset: ViewModifier {
     var tab = 0
@@ -326,9 +340,9 @@ struct PlayerPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
+            // Le lecteur monte du bas et redescend en entier, comme dans Musique (plus de zoom qui rétrécit).
             content.fullScreenCover(isPresented: $isPresented) {
                 DraggablePlayer()
-                    .navigationTransition(.zoom(sourceID: sourceID, in: namespace))
             }
         } else {
             content.sheet(isPresented: $isPresented) {
@@ -355,7 +369,6 @@ struct DraggablePlayer: View {
             NowPlayingView()
                 .environment(\.colorScheme, .dark)
                 .overlay(alignment: .top) { Grabber() }
-                .clipShape(RoundedRectangle(cornerRadius: drag > 0 ? min(44, 20 + drag / 6) : 0, style: .continuous))
                 .offset(y: drag)
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 14, coordinateSpace: .global)
@@ -373,7 +386,14 @@ struct DraggablePlayer: View {
                             guard tracking else { return }
                             tracking = false
                             if g.translation.height > h * 0.2 || g.predictedEndTranslation.height > h * 0.45 {
-                                dismiss()
+                                // Il finit de descendre d'où on l'a lâché, puis se ferme sans deuxième animation.
+                                withAnimation(.easeIn(duration: 0.22)) {
+                                    drag = h + 200
+                                } completion: {
+                                    var t = Transaction()
+                                    t.disablesAnimations = true
+                                    withTransaction(t) { dismiss() }
+                                }
                             } else {
                                 withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) { drag = 0 }
                             }
