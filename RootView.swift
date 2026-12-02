@@ -327,9 +327,7 @@ struct PlayerPresenter: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.fullScreenCover(isPresented: $isPresented) {
-                NowPlayingView()
-                    .environment(\.colorScheme, .dark)
-                    .overlay(alignment: .top) { Grabber() }
+                DraggablePlayer()
                     .navigationTransition(.zoom(sourceID: sourceID, in: namespace))
             }
         } else {
@@ -341,6 +339,50 @@ struct PlayerPresenter: ViewModifier {
                     .presentationBackground(.black)
             }
         }
+    }
+}
+
+/// Le lecteur plein écran qu'on referme en le faisant glisser vers le bas, comme dans Musique :
+/// il descend en gardant toute sa largeur (au lieu de rétrécir sur les côtés), puis rejoint la pilule.
+struct DraggablePlayer: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var drag: CGFloat = 0
+    @State private var tracking = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let h = geo.size.height
+            NowPlayingView()
+                .environment(\.colorScheme, .dark)
+                .overlay(alignment: .top) { Grabber() }
+                .clipShape(RoundedRectangle(cornerRadius: drag > 0 ? min(44, 20 + drag / 6) : 0, style: .continuous))
+                .offset(y: drag)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 14, coordinateSpace: .global)
+                        .onChanged { g in
+                            // Depuis le haut du lecteur (pochette, titre), et seulement vers le bas.
+                            if !tracking {
+                                guard g.startLocation.y < h * 0.45,
+                                      g.translation.height > 0,
+                                      abs(g.translation.height) > abs(g.translation.width) * 1.3 else { return }
+                                tracking = true
+                            }
+                            drag = max(0, g.translation.height)
+                        }
+                        .onEnded { g in
+                            guard tracking else { return }
+                            tracking = false
+                            if g.translation.height > h * 0.2 || g.predictedEndTranslation.height > h * 0.45 {
+                                dismiss()
+                            } else {
+                                withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) { drag = 0 }
+                            }
+                        }
+                )
+        }
+        // Le geste d'iOS (qui rétrécit la page) est remplacé par le nôtre.
+        .interactiveDismissDisabled()
+        .presentationBackground(.clear)
     }
 }
 
