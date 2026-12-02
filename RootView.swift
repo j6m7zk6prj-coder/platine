@@ -200,7 +200,7 @@ struct AccessoryPlayer: View {
         .padding(.trailing, 10)
         .contentShape(Rectangle())
         .onTapGesture { if t != nil { onOpen() } }
-        .modifier(PlayerZoomSource(id: "miniPlayer-\(ui.selectedTab)"))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ui.pillFrame = $0 }
         // Glisse la pilule vers le bas : la lecture s'arrête ; à gauche ou à droite : suivant ou précédent.
         .offset(x: dragX, y: dragY)
         .opacity(1 - Double(min(dragY, 60)) / 90 - Double(min(abs(dragX), 80)) / 200)
@@ -362,6 +362,7 @@ struct PlayerPresenter: ViewModifier {
 /// il descend en gardant toute sa largeur (au lieu de rétrécir sur les côtés), puis rejoint la pilule.
 struct DraggablePlayer: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(UIState.self) private var ui
     @State private var drag: CGFloat = 0
     @State private var tracking = false
     /// 0 = replié dans la pilule, 1 = plein écran.
@@ -370,14 +371,24 @@ struct DraggablePlayer: View {
     var body: some View {
         GeometryReader { geo in
             let h = geo.size.height
+            // Contenu visible tant que la carte est grande ; il ne s'efface qu'à la toute fin, dans la pilule.
+            let contentAlpha = Double(min(1, max(0, (open - 0.12) / 0.3)))
             NowPlayingView()
                 .environment(\.colorScheme, .dark)
                 .overlay(alignment: .top) { Grabber() }
-                // Le contenu apparaît pendant que la carte s'agrandit (et s'efface en rentrant dans la pilule).
-                .opacity(Double(min(1, max(0, (open - 0.2) / 0.55))))
+                .opacity(contentAlpha)
                 .offset(y: drag)
-                // La forme de la carte : de la pilule au plein écran, coins arrondis comme dans Musique.
-                .mask { PlayerCardMask(open: open, drag: drag).ignoresSafeArea() }
+                .mask {
+                    PlayerCardMask(open: open, drag: drag, pill: ui.pillFrame)
+                        .ignoresSafeArea()
+                }
+                // La pilule elle-même, qui apparaît quand la carte la rejoint (pas de zone floue entre les deux).
+                .overlay {
+                    PlayerCardMask(open: open, drag: drag, pill: ui.pillFrame, fill: true)
+                        .opacity(1 - contentAlpha)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 14, coordinateSpace: .global)
                         .onChanged { g in
@@ -405,15 +416,14 @@ struct DraggablePlayer: View {
         .interactiveDismissDisabled()
         .presentationBackground(.clear)
         .onAppear {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) { open = 1 }
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { open = 1 }
         }
     }
 
-    /// La carte rentre dans la pilule (coins arrondis, contenu qui s'efface), puis se ferme.
+    /// La carte rejoint la pilule (en se rétrécissant vers elle), puis se ferme.
     private func close() {
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.92)) {
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) {
             open = 0
-            drag = 0
         } completion: {
             var t = Transaction()
             t.disablesAnimations = true
@@ -422,27 +432,42 @@ struct DraggablePlayer: View {
     }
 }
 
-/// La forme qui passe de la pilule du mini-lecteur (au-dessus des onglets) à tout l'écran.
+/// La forme de la carte du lecteur : plein écran sans aucun arrondi au repos (bords nets),
+/// coins arrondis quand on la tire, et pilule du mini-lecteur quand elle est repliée.
 struct PlayerCardMask: View {
     var open: CGFloat
     var drag: CGFloat
+    var pill: CGRect
+    /// Vrai : dessine la pilule (verre sombre) au lieu de servir de masque.
+    var fill = false
 
     var body: some View {
         GeometryReader { g in
             let w = g.size.width, h = g.size.height
-            // La pilule d'iOS 26 : 48 pt de haut, à 21 pt des bords, juste au-dessus de la barre d'onglets.
-            let pill = CGRect(x: 21, y: h - 139, width: w - 42, height: 48)
+            let origin = g.frame(in: .global).origin
+            // La vraie pilule mesurée à l'écran ; sinon sa place habituelle au-dessus des onglets.
+            let p = pill.width > 40
+                ? CGRect(x: pill.minX - origin.x, y: pill.minY - origin.y, width: pill.width, height: max(44, pill.height))
+                : CGRect(x: 21, y: h - 139, width: w - 42, height: 48)
             let full = CGRect(x: 0, y: drag, width: w, height: h)
             let t = open
-            let rect = CGRect(x: pill.minX + (full.minX - pill.minX) * t,
-                              y: pill.minY + (full.minY - pill.minY) * t,
-                              width: pill.width + (full.width - pill.width) * t,
-                              height: pill.height + (full.height - pill.height) * t)
-            let screenCorner: CGFloat = drag > 0 ? min(48, 22 + drag / 5) : 54
-            let radius = 24 + (screenCorner - 24) * t
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .frame(width: rect.width, height: rect.height)
-                .position(x: rect.midX, y: rect.midY)
+            let rect = CGRect(x: p.minX + (full.minX - p.minX) * t,
+                              y: p.minY + (full.minY - p.minY) * t,
+                              width: p.width + (full.width - p.width) * t,
+                              height: p.height + (full.height - p.height) * t)
+            // Au repos : 0 (l'écran fait ses propres coins). Tiré ou replié : arrondi, puis pilule.
+            let cardCorner: CGFloat = min(40, drag * 0.8)
+            let radius = t >= 0.999 ? cardCorner : p.height / 2 + (max(cardCorner, 40) - p.height / 2) * t
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            Group {
+                if fill {
+                    shape.fill(.ultraThinMaterial).overlay(shape.fill(Color.black.opacity(0.25)))
+                } else {
+                    shape
+                }
+            }
+            .frame(width: rect.width, height: rect.height)
+            .position(x: rect.midX, y: rect.midY)
         }
     }
 }

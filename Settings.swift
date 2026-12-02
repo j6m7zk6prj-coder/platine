@@ -271,6 +271,8 @@ final class AppSettings {
 @Observable
 final class UIState {
     var showPlayer = false
+    /// Où se trouve la pilule du mini-lecteur à l'écran (le lecteur en sort et y rentre).
+    var pillFrame: CGRect = .zero
 
     /// Ouvre le lecteur sans l'animation d'iOS : c'est le lecteur qui s'agrandit lui-même depuis la pilule.
     func openPlayer() {
