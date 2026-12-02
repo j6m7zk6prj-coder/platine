@@ -563,9 +563,9 @@ struct VolumeBar: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 0)
+                DragGesture(minimumDistance: 3)
                     .onChanged { g in
-                        if dragStart == nil { dragStart = model.volume }
+                        if dragStart == nil { dragStart = model.volume; model.holding = true }
                         let raw = (dragStart ?? 0) + Float((g.location.x - g.startLocation.x) / width)
                         let clamped = min(1, max(0, raw))
                         model.set(clamped)
@@ -575,6 +575,7 @@ struct VolumeBar: View {
                     }
                     .onEnded { _ in
                         dragStart = nil
+                        model.release()
                         withAnimation(.spring(response: 0.5, dampingFraction: 0.55)) { stretch = 0 }
                     }
             )
@@ -583,7 +584,7 @@ struct VolumeBar: View {
         .animation(.spring(response: 0.42, dampingFraction: 0.62), value: active)
         .sensoryFeedback(.impact(weight: .light), trigger: model.volume == 0 || model.volume == 1)
         // Le vrai réglage système, caché (il évite aussi la bulle de volume d'iOS).
-        .background { HiddenVolumeView(model: model).frame(width: 1, height: 1).opacity(0.01) }
+        .background { HiddenVolumeView(model: model).frame(width: 1, height: 1).opacity(0.01).allowsHitTesting(false) }
         .accessibilityElement()
         .accessibilityLabel("Volume")
         .accessibilityValue("\(Int(model.volume * 100)) %")
@@ -602,18 +603,34 @@ final class VolumeModel {
     var volume: Float = AVAudioSession.sharedInstance().outputVolume
     @ObservationIgnored weak var slider: UISlider?
     @ObservationIgnored private var observation: NSKeyValueObservation?
+    /// Pendant qu'on tient la barre (et juste après), on n'écoute plus l'iPhone :
+    /// il arrondit le volume par crans, ce qui faisait sauter la barre sous le doigt.
+    @ObservationIgnored var holding = false
+    @ObservationIgnored private var quietUntil = Date.distantPast
+    @ObservationIgnored private var lastSent: Float = -1
 
     init() {
         observation = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { [weak self] _, change in
             let v = change.newValue ?? 0
-            Task { @MainActor in self?.volume = v }
+            Task { @MainActor in
+                guard let self, !self.holding, Date() > self.quietUntil else { return }
+                self.volume = v
+            }
         }
     }
 
     func set(_ v: Float) {
         volume = v
+        // Un réglage du système seulement quand le volume change vraiment (pas à chaque pixel).
+        guard abs(v - lastSent) >= 0.01 || v == 0 || v == 1 else { return }
+        lastSent = v
         slider?.setValue(v, animated: false)
         slider?.sendActions(for: .valueChanged)
+    }
+
+    func release() {
+        holding = false
+        quietUntil = Date().addingTimeInterval(0.8)
     }
 }
 

@@ -475,7 +475,7 @@ struct Scrubber: View {
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(
-                    DragGesture(minimumDistance: 0)
+                    DragGesture(minimumDistance: 3)
                         .onChanged { g in
                             if grabStart == nil {
                                 // On glisse depuis n'importe où : la barre avance du même chemin que le doigt.
