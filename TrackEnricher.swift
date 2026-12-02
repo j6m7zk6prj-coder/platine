@@ -26,7 +26,12 @@ enum TrackEnricher {
         let noArtwork = library.artworkURL(t) == nil
         if t.album.isEmpty || noArtwork, let found = await findAlbum(title: t.title, artist: t.artist, duration: t.duration) {
             library.fillInfo(id, album: found.album, year: found.year, trackNumber: found.number)
-            if noArtwork, let url = found.cover, let data = await download(url), let now = library.track(id) {
+            var fetched: Data?
+            if noArtwork, let url = found.cover {
+                fetched = await download(url)
+                if fetched == nil, let alt = URL(string: CoverSearch.fallback(url.absoluteString)) { fetched = await download(alt) }
+            }
+            if noArtwork, let data = fetched, let now = library.track(id) {
                 if now.album.isEmpty {
                     library.setCustomArtwork([id], data: data, ext: "jpg", kind: .image)
                 } else {
@@ -84,7 +89,7 @@ enum TrackEnricher {
 
     private static func download(_ url: URL) async -> Data? {
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        request.timeoutInterval = 40
         guard let (data, resp) = try? await URLSession.shared.data(for: request),
               (resp as? HTTPURLResponse)?.statusCode == 200, data.count > 1000 else { return nil }
         return data
@@ -230,7 +235,7 @@ enum TrackEnricher {
             name = String(name.dropLast(suffix.count))
         }
         let year = Int((best.releaseDate ?? "").prefix(4)) ?? 0
-        let art = best.artworkUrl100.map { $0.replacingOccurrences(of: "100x100bb", with: "3000x3000bb") }
+        let art = best.artworkUrl100.map { CoverSearch.hiRes($0) }
         return Found(album: name, year: year, number: isSingle(best) ? 0 : (best.trackNumber ?? 0),
                      cover: art.flatMap(URL.init(string:)))
     }

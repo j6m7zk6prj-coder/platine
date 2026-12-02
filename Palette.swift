@@ -114,14 +114,23 @@ enum Palette {
         }
         guard ok else { return Color(white: 0.08) }
         // Dans le contexte, la ligne 0 de la mémoire est le haut de l'image : le bas est à la fin.
-        var r = 0.0, g = 0.0, b = 0.0, n = 0.0
-        for y in (h - 2)..<h {
+        // On prend la couleur qui domine le bas (médiane par luminosité), pas la moyenne :
+        // un détail clair (un pull, un logo) ne doit pas griser tout le fond d'une pochette sombre.
+        var pixels: [(r: Double, g: Double, b: Double, l: Double)] = []
+        for y in (h - 3)..<h {
             for x in 0..<w {
                 let i = (y * w + x) * 4
-                r += Double(px[i]); g += Double(px[i + 1]); b += Double(px[i + 2]); n += 1
+                let r = Double(px[i]), g = Double(px[i + 1]), b = Double(px[i + 2])
+                pixels.append((r, g, b, 0.299 * r + 0.587 * g + 0.114 * b))
             }
         }
-        return Color(.sRGB, red: r / n / 255, green: g / n / 255, blue: b / n / 255)
+        pixels.sort { $0.l < $1.l }
+        // La moyenne du tiers central autour de la médiane : stable, sans les extrêmes.
+        let n = pixels.count
+        let mid = pixels[(n / 3)..<(2 * n / 3)]
+        let k = Double(mid.count)
+        let r = mid.reduce(0) { $0 + $1.r } / k, g = mid.reduce(0) { $0 + $1.g } / k, b = mid.reduce(0) { $0 + $1.b } / k
+        return Color(.sRGB, red: r / 255, green: g / 255, blue: b / 255)
     }
 
     /// Note de « vie » d'une image : lumineuse et colorée = élevée, noire = proche de 0.

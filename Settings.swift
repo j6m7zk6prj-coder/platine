@@ -271,6 +271,13 @@ final class AppSettings {
 @Observable
 final class UIState {
     var showPlayer = false
+
+    /// Ouvre le lecteur sans l'animation d'iOS : c'est le lecteur qui s'agrandit lui-même depuis la pilule.
+    func openPlayer() {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { showPlayer = true }
+    }
     var editing: EditTarget?
     var editingInfo: EditTarget?
     var addToPlaylist: AddToPlaylistTarget?

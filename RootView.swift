@@ -106,7 +106,7 @@ extension RootView {
             }
             // Comme Musique : le mini-lecteur est posé sur la barre d'onglets par iOS lui-même.
             // Il ne bouge plus quand on fait défiler ou qu'on change de page. Pas dans Découvrir (plein écran).
-            .modifier(PlayerAccessory(enabled: selection.wrappedValue != 4) { ui.showPlayer = true })
+            .modifier(PlayerAccessory(enabled: selection.wrappedValue != 4) { ui.openPlayer() })
             // La barre et le mini-lecteur gardent toujours la même taille et la même place.
             .tabBarMinimizeBehavior(.never)
         } else {
@@ -258,7 +258,7 @@ struct MiniPlayerInset: ViewModifier {
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom) {
-            MiniPlayer(zoomID: "miniPlayer-\(tab)") { ui.showPlayer = true }
+            MiniPlayer(zoomID: "miniPlayer-\(tab)") { ui.openPlayer() }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
                 .animation(.spring(response: 0.5, dampingFraction: 0.82), value: player.currentID)
@@ -364,6 +364,8 @@ struct DraggablePlayer: View {
     @Environment(\.dismiss) private var dismiss
     @State private var drag: CGFloat = 0
     @State private var tracking = false
+    /// 0 = replié dans la pilule, 1 = plein écran.
+    @State private var open: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -371,7 +373,11 @@ struct DraggablePlayer: View {
             NowPlayingView()
                 .environment(\.colorScheme, .dark)
                 .overlay(alignment: .top) { Grabber() }
+                // Le contenu apparaît pendant que la carte s'agrandit (et s'efface en rentrant dans la pilule).
+                .opacity(Double(min(1, max(0, (open - 0.2) / 0.55))))
                 .offset(y: drag)
+                // La forme de la carte : de la pilule au plein écran, coins arrondis comme dans Musique.
+                .mask { PlayerCardMask(open: open, drag: drag).ignoresSafeArea() }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 14, coordinateSpace: .global)
                         .onChanged { g in
@@ -387,15 +393,8 @@ struct DraggablePlayer: View {
                         .onEnded { g in
                             guard tracking else { return }
                             tracking = false
-                            if g.translation.height > h * 0.2 || g.predictedEndTranslation.height > h * 0.45 {
-                                // Il finit de descendre d'où on l'a lâché, puis se ferme sans deuxième animation.
-                                withAnimation(.easeIn(duration: 0.22)) {
-                                    drag = h + 200
-                                } completion: {
-                                    var t = Transaction()
-                                    t.disablesAnimations = true
-                                    withTransaction(t) { dismiss() }
-                                }
+                            if g.translation.height > h * 0.18 || g.predictedEndTranslation.height > h * 0.4 {
+                                close()
                             } else {
                                 withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) { drag = 0 }
                             }
@@ -405,6 +404,46 @@ struct DraggablePlayer: View {
         // Le geste d'iOS (qui rétrécit la page) est remplacé par le nôtre.
         .interactiveDismissDisabled()
         .presentationBackground(.clear)
+        .onAppear {
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) { open = 1 }
+        }
+    }
+
+    /// La carte rentre dans la pilule (coins arrondis, contenu qui s'efface), puis se ferme.
+    private func close() {
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.92)) {
+            open = 0
+            drag = 0
+        } completion: {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { dismiss() }
+        }
+    }
+}
+
+/// La forme qui passe de la pilule du mini-lecteur (au-dessus des onglets) à tout l'écran.
+struct PlayerCardMask: View {
+    var open: CGFloat
+    var drag: CGFloat
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            // La pilule d'iOS 26 : 48 pt de haut, à 21 pt des bords, juste au-dessus de la barre d'onglets.
+            let pill = CGRect(x: 21, y: h - 139, width: w - 42, height: 48)
+            let full = CGRect(x: 0, y: drag, width: w, height: h)
+            let t = open
+            let rect = CGRect(x: pill.minX + (full.minX - pill.minX) * t,
+                              y: pill.minY + (full.minY - pill.minY) * t,
+                              width: pill.width + (full.width - pill.width) * t,
+                              height: pill.height + (full.height - pill.height) * t)
+            let screenCorner: CGFloat = drag > 0 ? min(48, 22 + drag / 5) : 54
+            let radius = 24 + (screenCorner - 24) * t
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+        }
     }
 }
 

@@ -270,7 +270,7 @@ struct TrackRows: View {
                      showArtwork: showArtwork)
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    if isCurrent { ui.showPlayer = true } else { player.play(ids: tracks.map(\.id), startAt: t.id) }
+                    if isCurrent { ui.openPlayer() } else { player.play(ids: tracks.map(\.id), startAt: t.id) }
                 }
                 .listRowBackground(isCurrent ? Color.primary.opacity(0.07) : Color.clear)
                 .listRowSeparatorTint(.primary.opacity(0.1))

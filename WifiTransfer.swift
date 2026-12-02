@@ -222,11 +222,17 @@ final class WifiTransfer {
     func useCover(album: String, url: String) async -> Bool {
         guard let library, let u = URL(string: url), let host = u.host,
               host.hasSuffix("mzstatic.com") || host.hasSuffix("dzcdn.net") else { return false }
-        var request = URLRequest(url: u)
-        request.timeoutInterval = 30
-        guard let (data, resp) = try? await URLSession.shared.data(for: request),
-              (resp as? HTTPURLResponse)?.statusCode == 200, data.count > 5000,
-              UIImage(data: data) != nil else { return false }
+        var data: Data?
+        for candidate in [u, URL(string: CoverSearch.fallback(url))].compactMap({ $0 }) {
+            var request = URLRequest(url: candidate)
+            request.timeoutInterval = 40
+            if let (d, resp) = try? await URLSession.shared.data(for: request),
+               (resp as? HTTPURLResponse)?.statusCode == 200, d.count > 5000, UIImage(data: d) != nil {
+                data = d
+                break
+            }
+        }
+        guard let data else { return false }
         library.setAlbumCover(album, data: data, ext: "jpg", kind: .image)
         artworks += 1
         return true
@@ -305,7 +311,7 @@ enum CoverSearch {
                 out.append(Item(title: a.collectionName ?? "", artist: a.artistName ?? "",
                                 year: String((a.releaseDate ?? "").prefix(4)),
                                 thumb: art.replacingOccurrences(of: "100x100bb", with: "600x600bb"),
-                                full: art.replacingOccurrences(of: "100x100bb", with: "3000x3000bb"),
+                                full: hiRes(art),
                                 size: 3000))
             }
         }
@@ -321,6 +327,17 @@ enum CoverSearch {
             }
         }
         return out
+    }
+
+    /// Comme l'iTunes Artwork Finder de Ben Dodson (« High Resolution ») : la pochette d'Apple
+    /// à sa plus grande taille (le plus souvent 3000 × 3000). Platine la ramène ensuite à 3000 au maximum.
+    static func hiRes(_ art100: String) -> String {
+        art100.replacingOccurrences(of: "100x100bb", with: "100000x100000-999")
+    }
+
+    /// La version 3000 × 3000 classique, si la très grande taille n'est pas disponible.
+    static func fallback(_ url: String) -> String {
+        url.replacingOccurrences(of: "100000x100000-999", with: "3000x3000bb")
     }
 
     private static func get<T: Decodable>(_ url: URL, as: T.Type) async -> T? {
@@ -561,7 +578,7 @@ const box=$('#ed');box.innerHTML=`<h2></h2><div class="who"></div>
 <div class="stage empty" id="stage"><img id="cur" alt=""><div class="hint"><b>Dépose une nouvelle pochette</b><span>Image, GIF ou vidéo (pochette animée)</span></div></div>
 <div class="row"><button class="btn ghost" id="choose">Choisir un fichier</button><input type="file" id="one" hidden accept="image/*,.gif,video/*,.mov,.mp4,.m4v"></div>
 <div id="adj"></div>
-<div class="found"><div class="fh"><b>Ou une pochette trouvée sur Internet</b><span>officielle, jusqu’en 3000 × 3000</span></div>
+<div class="found"><div class="fh"><b>Ou une pochette trouvée sur Internet</b><span>officielle, en 3000 × 3000 (comme l’iTunes Artwork Finder)</span></div>
 <div class="fq"><input id="fq" type="search" placeholder="Artiste et album"><button class="btn ghost" id="fgo">Chercher</button></div><div class="fg" id="fg"></div></div>
 <div class="target"><label><input type="radio" name="tg" value="album" checked> Tout l’album</label><label><input type="radio" name="tg" value="some"> Seulement certains sons</label><div class="tracks" id="tl" hidden></div></div>
 <div class="row"><button class="btn" id="go" disabled>Envoyer sur l’iPhone</button></div><div class="bar" id="ebar" style="margin-top:12px;display:none"><i></i></div><div class="status" id="st"></div>`;
