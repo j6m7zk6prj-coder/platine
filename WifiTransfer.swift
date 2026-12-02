@@ -670,7 +670,13 @@ final class ImportEnricher {
     }
 
     private func run() {
-        guard !running, !queue.isEmpty, let library else { return }
+        guard let library else { return }
+        if !running, queue.isEmpty {
+            // Tout est importé : les nouveaux albums reçoivent leur pochette officielle.
+            Task { await TrackEnricher.fillAlbumCovers(library) }
+            return
+        }
+        guard !running, !queue.isEmpty else { return }
         running = true
         let next = queue.removeFirst()
         Task {

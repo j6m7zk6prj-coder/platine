@@ -87,6 +87,65 @@ enum TrackEnricher {
         }
     }
 
+    // MARK: Pochette officielle de chaque album
+
+    /// Chaque album reçoit sa pochette officielle (catalogue Apple, haute résolution), une seule fois.
+    /// Les sons gardent leur propre pochette ; ceux qui n'en ont pas prennent celle de l'album.
+    static func fillAlbumCovers(_ library: Library) async {
+        let key = "albumCoverTriedV1"
+        var tried = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        for a in library.albums where !tried.contains(a.id) {
+            if Task.isCancelled { return }
+            guard !library.hasAlbumCover(a.id), !(a.tracks.first?.album.isEmpty ?? true) else {
+                tried.insert(a.id)
+                continue
+            }
+            if let url = await officialAlbumCover(title: a.title, artist: a.artist) {
+                var data = await download(url)
+                if data == nil, let alt = URL(string: CoverSearch.fallback(url.absoluteString)) { data = await download(alt) }
+                if let data, !library.hasAlbumCover(a.id) {
+                    library.setAlbumCover(a.id, data: data, ext: "jpg", kind: .image)
+                    library.message = nil
+                }
+            }
+            tried.insert(a.id)
+            UserDefaults.standard.set(Array(tried), forKey: key)
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+    }
+
+    private struct AlbumSearch: Decodable { let results: [AlbumHit] }
+    private struct AlbumHit: Decodable {
+        let collectionName: String?
+        let artistName: String?
+        let artworkUrl100: String?
+        let trackCount: Int?
+    }
+
+    /// L'album exact dans le catalogue Apple (même titre, même artiste ; le vrai album avant le single).
+    static func officialAlbumCover(title: String, artist: String) async -> URL? {
+        let t = LyricsService.norm(title), ar = LyricsService.norm(artist)
+        for country in ["FR", "US"] {
+            guard var c = URLComponents(string: "https://itunes.apple.com/search") else { return nil }
+            c.queryItems = [URLQueryItem(name: "term", value: [artist, title].filter { !$0.isEmpty }.joined(separator: " ")),
+                            URLQueryItem(name: "media", value: "music"), URLQueryItem(name: "entity", value: "album"),
+                            URLQueryItem(name: "limit", value: "25"), URLQueryItem(name: "country", value: country)]
+            guard let url = c.url, let r = await get(url, as: AlbumSearch.self) else { continue }
+            func clean(_ n: String) -> String {
+                var n = n
+                for suffix in [" - Single", " - EP"] where n.hasSuffix(suffix) { n = String(n.dropLast(suffix.count)) }
+                return LyricsService.norm(n)
+            }
+            let hits = r.results.filter { h in
+                LyricsService.matches(clean(h.collectionName ?? ""), t)
+                    && (ar.isEmpty || LyricsService.matches(LyricsService.norm(h.artistName ?? ""), ar))
+            }
+            let best = hits.max { ($0.trackCount ?? 0) < ($1.trackCount ?? 0) }
+            if let art = best?.artworkUrl100 { return URL(string: CoverSearch.hiRes(art)) }
+        }
+        return nil
+    }
+
     private static func download(_ url: URL) async -> Data? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 40

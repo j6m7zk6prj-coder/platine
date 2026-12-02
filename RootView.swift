@@ -57,7 +57,11 @@ struct RootView: View {
                 MainActor.assumeIsolated { ImportEnricher.shared.handle(added, all: all, library: lib) }
             }
             // En arrière-plan : les paroles, l'album et la pochette qui manquent encore.
-            Task { await TrackEnricher.fillLibrary(library) }
+            Task {
+                await TrackEnricher.fillLibrary(library)
+                // Puis la pochette officielle de chaque album (les sons gardent la leur).
+                await TrackEnricher.fillAlbumCovers(library)
+            }
             // Les pochettes animées de l'écran verrouillé sont préparées pendant que l'app est ouverte
             // (iOS ne permet pas de le faire une fois l'iPhone verrouillé).
             // Seulement les 4 pochettes animées écoutées le plus récemment, et après un moment :
@@ -200,7 +204,7 @@ struct AccessoryPlayer: View {
         .padding(.trailing, 10)
         .contentShape(Rectangle())
         .onTapGesture { if t != nil { onOpen() } }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ui.pillFrame = $0 }
+        .modifier(PlayerZoomSource(id: "miniPlayer-\(ui.selectedTab)"))
         // Glisse la pilule vers le bas : la lecture s'arrête ; à gauche ou à droite : suivant ou précédent.
         .offset(x: dragX, y: dragY)
         .opacity(1 - Double(min(dragY, 60)) / 90 - Double(min(abs(dragX), 80)) / 200)
@@ -342,9 +346,11 @@ struct PlayerPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            // Le lecteur monte du bas et redescend en entier, comme dans Musique (plus de zoom qui rétrécit).
             content.fullScreenCover(isPresented: $isPresented) {
-                DraggablePlayer()
+                NowPlayingView()
+                    .environment(\.colorScheme, .dark)
+                    .overlay(alignment: .top) { Grabber() }
+                    .navigationTransition(.zoom(sourceID: sourceID, in: namespace))
             }
         } else {
             content.sheet(isPresented: $isPresented) {
@@ -354,121 +360,6 @@ struct PlayerPresenter: ViewModifier {
                     .presentationCornerRadius(40)
                     .presentationBackground(.black)
             }
-        }
-    }
-}
-
-/// Le lecteur plein écran qu'on referme en le faisant glisser vers le bas, comme dans Musique :
-/// il descend en gardant toute sa largeur (au lieu de rétrécir sur les côtés), puis rejoint la pilule.
-struct DraggablePlayer: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(UIState.self) private var ui
-    @State private var drag: CGFloat = 0
-    @State private var tracking = false
-    /// 0 = replié dans la pilule, 1 = plein écran.
-    @State private var open: CGFloat = 0
-
-    var body: some View {
-        GeometryReader { geo in
-            let h = geo.size.height
-            // Contenu visible tant que la carte est grande ; il ne s'efface qu'à la toute fin, dans la pilule.
-            let contentAlpha = Double(min(1, max(0, (open - 0.12) / 0.3)))
-            NowPlayingView()
-                .environment(\.colorScheme, .dark)
-                .overlay(alignment: .top) { Grabber() }
-                .opacity(contentAlpha)
-                .offset(y: drag)
-                .mask {
-                    PlayerCardMask(open: open, drag: drag, pill: ui.pillFrame)
-                        .ignoresSafeArea()
-                }
-                // La pilule elle-même, qui apparaît quand la carte la rejoint (pas de zone floue entre les deux).
-                .overlay {
-                    PlayerCardMask(open: open, drag: drag, pill: ui.pillFrame, fill: true)
-                        .opacity(1 - contentAlpha)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 14, coordinateSpace: .global)
-                        .onChanged { g in
-                            // Depuis le haut du lecteur (pochette, titre), et seulement vers le bas.
-                            if !tracking {
-                                guard g.startLocation.y < h * 0.45,
-                                      g.translation.height > 0,
-                                      abs(g.translation.height) > abs(g.translation.width) * 1.3 else { return }
-                                tracking = true
-                            }
-                            drag = max(0, g.translation.height)
-                        }
-                        .onEnded { g in
-                            guard tracking else { return }
-                            tracking = false
-                            if g.translation.height > h * 0.18 || g.predictedEndTranslation.height > h * 0.4 {
-                                close()
-                            } else {
-                                withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) { drag = 0 }
-                            }
-                        }
-                )
-        }
-        // Le geste d'iOS (qui rétrécit la page) est remplacé par le nôtre.
-        .interactiveDismissDisabled()
-        .presentationBackground(.clear)
-        .onAppear {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { open = 1 }
-        }
-    }
-
-    /// La carte rejoint la pilule (en se rétrécissant vers elle), puis se ferme.
-    private func close() {
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) {
-            open = 0
-        } completion: {
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) { dismiss() }
-        }
-    }
-}
-
-/// La forme de la carte du lecteur : plein écran sans aucun arrondi au repos (bords nets),
-/// coins arrondis quand on la tire, et pilule du mini-lecteur quand elle est repliée.
-struct PlayerCardMask: View {
-    var open: CGFloat
-    var drag: CGFloat
-    var pill: CGRect
-    /// Vrai : dessine la pilule (verre sombre) au lieu de servir de masque.
-    var fill = false
-
-    var body: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = g.size.height
-            let origin = g.frame(in: .global).origin
-            // La vraie pilule mesurée à l'écran ; sinon sa place habituelle au-dessus des onglets.
-            let p = pill.width > 40
-                ? CGRect(x: pill.minX - origin.x, y: pill.minY - origin.y, width: pill.width, height: max(44, pill.height))
-                : CGRect(x: 21, y: h - 139, width: w - 42, height: 48)
-            let full = CGRect(x: 0, y: drag, width: w, height: h)
-            let t = open
-            let rect = CGRect(x: p.minX + (full.minX - p.minX) * t,
-                              y: p.minY + (full.minY - p.minY) * t,
-                              width: p.width + (full.width - p.width) * t,
-                              height: p.height + (full.height - p.height) * t)
-            // Au repos : 0 (l'écran fait ses propres coins). Tiré ou replié : arrondi, puis pilule.
-            let cardCorner: CGFloat = min(40, drag * 0.8)
-            // Pilule → carte : l'arrondi passe en douceur (bien arrondi pendant le trajet, net à l'arrivée).
-            let radius = p.height / 2 * (1 - t) + cardCorner * t + 40 * 4 * t * (1 - t)
-            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            Group {
-                if fill {
-                    shape.fill(.ultraThinMaterial).overlay(shape.fill(Color.black.opacity(0.25)))
-                } else {
-                    shape
-                }
-            }
-            .frame(width: rect.width, height: rect.height)
-            .position(x: rect.midX, y: rect.midY)
         }
     }
 }
