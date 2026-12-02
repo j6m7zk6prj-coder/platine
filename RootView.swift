@@ -457,7 +457,8 @@ struct PlayerCardMask: View {
                               height: p.height + (full.height - p.height) * t)
             // Au repos : 0 (l'écran fait ses propres coins). Tiré ou replié : arrondi, puis pilule.
             let cardCorner: CGFloat = min(40, drag * 0.8)
-            let radius = t >= 0.999 ? cardCorner : p.height / 2 + (max(cardCorner, 40) - p.height / 2) * t
+            // Pilule → carte : l'arrondi passe en douceur (bien arrondi pendant le trajet, net à l'arrivée).
+            let radius = p.height / 2 * (1 - t) + cardCorner * t + 40 * 4 * t * (1 - t)
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             Group {
                 if fill {
