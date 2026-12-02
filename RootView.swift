@@ -107,6 +107,8 @@ extension RootView {
             // Comme Musique : le mini-lecteur est posé sur la barre d'onglets par iOS lui-même.
             // Il ne bouge plus quand on fait défiler ou qu'on change de page. Pas dans Découvrir (plein écran).
             .modifier(PlayerAccessory(enabled: selection.wrappedValue != 4) { ui.showPlayer = true })
+            // La barre et le mini-lecteur gardent toujours la même taille et la même place.
+            .tabBarMinimizeBehavior(.never)
         } else {
             legacyTabs(selection: selection)
         }
