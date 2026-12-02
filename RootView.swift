@@ -95,17 +95,20 @@ extension RootView {
         if #available(iOS 26.0, *) {
             TabView(selection: selection) {
                 Tab("Accueil", systemImage: "house.fill", value: 0) {
-                    NavigationStack { HomeView() }.modifier(MiniPlayerInset(tab: 0))
+                    NavigationStack { HomeView() }
                 }
                 Tab("Découvrir", systemImage: "play.rectangle.on.rectangle.fill", value: 4) {
                     NavigationStack { FeedView() }
                 }
                 Tab("Bibliothèque", systemImage: "square.stack.fill", value: 1) {
-                    NavigationStack { LibraryHomeView() }.modifier(MiniPlayerInset(tab: 1))
+                    NavigationStack { LibraryHomeView() }
                 }
             }
-            // La pilule est notre propre mini-lecteur (au-dessus de la barre d'onglets) :
-            // on peut la faire glisser en entier, et le lecteur s'y referme en se réduisant.
+            // Comme Musique : le mini-lecteur est posé sur la barre d'onglets par iOS lui-même.
+            // Il ne bouge plus quand on fait défiler ou qu'on change de page.
+            .tabViewBottomAccessory {
+                AccessoryPlayer { ui.showPlayer = true }
+            }
         } else {
             legacyTabs(selection: selection)
         }
@@ -141,7 +144,10 @@ struct AccessoryPlayer: View {
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @Environment(UIState.self) private var ui
     @State private var dragY: CGFloat = 0
+    /// Glisser à gauche ou à droite : morceau suivant ou précédent.
+    @State private var dragX: CGFloat = 0
 
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
@@ -194,21 +200,30 @@ struct AccessoryPlayer: View {
         .padding(.trailing, 10)
         .contentShape(Rectangle())
         .onTapGesture { if t != nil { onOpen() } }
-        .modifier(PlayerZoomSource())
-        // Glisse la pilule vers le bas : la lecture s'arrête (comme le mini-lecteur d'avant).
-        .offset(y: dragY)
-        .opacity(1 - Double(min(dragY, 60)) / 90)
+        .modifier(PlayerZoomSource(id: "miniPlayer-\(ui.selectedTab)"))
+        // Glisse la pilule vers le bas : la lecture s'arrête ; à gauche ou à droite : suivant ou précédent.
+        .offset(x: dragX, y: dragY)
+        .opacity(1 - Double(min(dragY, 60)) / 90 - Double(min(abs(dragX), 80)) / 200)
         .simultaneousGesture(
             DragGesture(minimumDistance: 10)
                 .onChanged { g in
-                    guard t != nil, g.translation.height > 0, abs(g.translation.height) > abs(g.translation.width) else { return }
-                    dragY = min(g.translation.height * 0.6, 40)
+                    guard t != nil else { return }
+                    if abs(g.translation.width) > abs(g.translation.height) {
+                        dragX = g.translation.width * 0.4
+                    } else if g.translation.height > 0 {
+                        dragY = min(g.translation.height * 0.6, 40)
+                    }
                 }
                 .onEnded { g in
-                    if t != nil, g.translation.height > 35 || g.predictedEndTranslation.height > 120 {
-                        player.quit()
+                    if t != nil {
+                        if dragX != 0 {
+                            if g.translation.width < -60 || g.predictedEndTranslation.width < -180 { player.next() }
+                            else if g.translation.width > 60 || g.predictedEndTranslation.width > 180 { player.previous() }
+                        } else if g.translation.height > 35 || g.predictedEndTranslation.height > 120 {
+                            player.quit()
+                        }
                     }
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { dragY = 0 }
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { dragY = 0; dragX = 0 }
                 }
         )
         .sensoryFeedback(trigger: player.currentID == nil) { _, stopped in

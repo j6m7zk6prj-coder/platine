@@ -479,6 +479,17 @@ final class Library {
         return thumb
     }
 
+    /// Couleur du bas de la pochette, pour un fond qui la continue exactement.
+    func edgeColor(for t: Track) -> Color? {
+        guard let url = artworkURL(t) else { return nil }
+        let key = "edge-" + url.lastPathComponent
+        if let p = palettes[key]?.first { return p }
+        guard let img = thumbnail(for: t) else { return nil }
+        let c = Palette.bottomEdge(of: img)
+        palettes[key] = [c]
+        return c
+    }
+
     func palette(for t: Track) -> [Color] {
         guard let url = artworkURL(t) else { return Palette.defaults }
         let key = url.lastPathComponent

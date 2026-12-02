@@ -117,7 +117,9 @@ final class WifiTransfer {
             cover: { album, track, size in await MainActor.run { WifiTransfer.shared.coverJPEG(album: album, track: track, size: size) } },
             artwork: { file, album, tracks, ext, kind in
                 await MainActor.run { WifiTransfer.shared.applyArtwork(file: file, album: album, tracks: tracks, ext: ext, kind: kind) }
-            })
+            },
+            covers: { q in await CoverSearch.json(q) },
+            useCover: { album, url in await WifiTransfer.shared.useCover(album: album, url: url) })
     }
 
     private func listenerState(_ state: NWListener.State) {
@@ -216,6 +218,20 @@ final class WifiTransfer {
         return true
     }
 
+    /// Télécharge une pochette trouvée sur Internet (3000 × 3000) et la pose sur l'album.
+    func useCover(album: String, url: String) async -> Bool {
+        guard let library, let u = URL(string: url), let host = u.host,
+              host.hasSuffix("mzstatic.com") || host.hasSuffix("dzcdn.net") else { return false }
+        var request = URLRequest(url: u)
+        request.timeoutInterval = 30
+        guard let (data, resp) = try? await URLSession.shared.data(for: request),
+              (resp as? HTTPURLResponse)?.statusCode == 200, data.count > 5000,
+              UIImage(data: data) != nil else { return false }
+        library.setAlbumCover(album, data: data, ext: "jpg", kind: .image)
+        artworks += 1
+        return true
+    }
+
     /// L'adresse IPv4 de l'iPhone sur le Wi‑Fi.
     nonisolated static func wifiAddress() -> String? {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
@@ -235,6 +251,84 @@ final class WifiTransfer {
             if fallback == nil, name.hasPrefix("en") || name.hasPrefix("bridge") { fallback = ip }
         }
         return fallback
+    }
+}
+
+// MARK: - Recherche de pochettes en 3000 × 3000
+
+/// Le catalogue d'Apple Music fournit les pochettes officielles jusqu'en 3000 × 3000 pixels.
+enum CoverSearch {
+    struct Item: Encodable {
+        let title: String
+        let artist: String
+        let year: String
+        let thumb: String
+        let full: String
+        let size: Int
+    }
+
+    private struct Search: Decodable { let results: [Album] }
+    private struct Album: Decodable {
+        let collectionName: String?
+        let artistName: String?
+        let releaseDate: String?
+        let artworkUrl100: String?
+    }
+    private struct DZ: Decodable { let data: [DZAlbum]? }
+    private struct DZAlbum: Decodable {
+        let title: String?
+        let cover_medium: String?
+        let cover_xl: String?
+        let artist: DZArtist?
+    }
+    private struct DZArtist: Decodable { let name: String? }
+
+    static func json(_ q: String) async -> Data {
+        let items = await search(q)
+        return (try? JSONEncoder().encode(items)) ?? Data("[]".utf8)
+    }
+
+    static func search(_ q: String) async -> [Item] {
+        let term = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return [] }
+        var out: [Item] = []
+        var seen = Set<String>()
+        for country in ["FR", "US"] where out.count < 12 {
+            guard var c = URLComponents(string: "https://itunes.apple.com/search") else { break }
+            c.queryItems = [URLQueryItem(name: "term", value: term), URLQueryItem(name: "media", value: "music"),
+                            URLQueryItem(name: "entity", value: "album"), URLQueryItem(name: "limit", value: "15"),
+                            URLQueryItem(name: "country", value: country)]
+            guard let url = c.url, let r = await get(url, as: Search.self) else { continue }
+            for a in r.results {
+                guard let art = a.artworkUrl100, !seen.contains(art) else { continue }
+                seen.insert(art)
+                out.append(Item(title: a.collectionName ?? "", artist: a.artistName ?? "",
+                                year: String((a.releaseDate ?? "").prefix(4)),
+                                thumb: art.replacingOccurrences(of: "100x100bb", with: "600x600bb"),
+                                full: art.replacingOccurrences(of: "100x100bb", with: "3000x3000bb"),
+                                size: 3000))
+            }
+        }
+        // Deezer en plus si Apple trouve peu de choses (pochettes en 1000 × 1000).
+        if out.count < 4, var c = URLComponents(string: "https://api.deezer.com/search/album") {
+            c.queryItems = [URLQueryItem(name: "q", value: term), URLQueryItem(name: "limit", value: "8")]
+            if let url = c.url, let r = await get(url, as: DZ.self) {
+                for a in r.data ?? [] {
+                    guard let xl = a.cover_xl, let m = a.cover_medium, !seen.contains(xl) else { continue }
+                    seen.insert(xl)
+                    out.append(Item(title: a.title ?? "", artist: a.artist?.name ?? "", year: "", thumb: m, full: xl, size: 1000))
+                }
+            }
+        }
+        return out
+    }
+
+    private static func get<T: Decodable>(_ url: URL, as: T.Type) async -> T? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        guard let (data, resp) = try? await URLSession.shared.data(for: request),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
     }
 }
 
@@ -305,7 +399,7 @@ struct WifiTransferView: View {
             Section {
                 Label("Ouvre l’adresse dans Chrome, Edge ou Safari sur ton PC.", systemImage: "1.circle")
                 Label("Onglet Musique : glisse tes musiques (ou un dossier entier).", systemImage: "2.circle")
-                Label("Onglet Pochettes : choisis un album, dépose une image, un GIF ou une vidéo, recadre-la puis envoie-la.", systemImage: "3.circle")
+                Label("Onglet Pochettes : choisis un album, puis une pochette officielle trouvée sur Internet (3000 × 3000), ou dépose ta propre image, un GIF ou une vidéo.", systemImage: "3.circle")
                 Label("Garde Platine ouverte à l’écran pendant l’envoi (tu peux aller dans la Bibliothèque). L’écran ne se met pas en veille.", systemImage: "iphone")
             } header: {
                 Text("Comment faire")
@@ -367,6 +461,11 @@ li .go{border:0;background:var(--card2);color:var(--text);border-radius:99px;pad
 .target label{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}.tracks{max-height:180px;overflow:auto;margin:6px 0 0 24px;font-size:14px}
 .status{margin-top:12px;color:var(--muted);min-height:20px}.status.ok{color:var(--ok)}.status.err{color:var(--accent)}
 .empty-ed{color:var(--muted);text-align:center;padding:40px 10px}
+.found{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}.fh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}.fh span{color:var(--muted);font-size:12px}
+.fq{display:flex;gap:6px;margin-bottom:10px}.fq input{flex:1;min-width:0;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:13px;outline:none}
+.fg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:300px;overflow:auto}.fg button{position:relative;padding:0;border:0;background:var(--card2);border-radius:10px;overflow:hidden;aspect-ratio:1;cursor:pointer}
+.fg button img{width:100%;height:100%;object-fit:cover;display:block}.fg button.on{outline:3px solid var(--accent);outline-offset:2px}.fg button i{position:absolute;bottom:4px;right:4px;font:700 10px inherit;font-style:normal;padding:2px 6px;border-radius:99px;background:rgba(0,0,0,.65)}
+.fg .msg{grid-column:1/-1;color:var(--muted);font-size:13px;padding:10px 0}
 dialog{background:#15151f;color:var(--text);border:1px solid var(--line);border-radius:22px;padding:22px;width:min(720px,94vw)}dialog::backdrop{background:rgba(0,0,0,.6)}
 .bl{display:grid;grid-template-columns:56px 1fr 1.2fr 70px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.bl img{width:56px;height:56px;object-fit:cover;border-radius:8px}
 .bl select{width:100%;padding:8px;border-radius:10px;background:var(--card2);color:var(--text);border:1px solid var(--line)}.bl .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -457,11 +556,13 @@ items.forEach(a=>{const c=el('button','card'+(sel&&sel.id==a.id?' sel':''));cons
 if(a.animated){const b=el('span','badge');b.textContent='Animée';im.appendChild(b)}c.appendChild(im);const t=el('b');t.textContent=a.title;const s=el('span');s.textContent=a.artist+(a.tracks.length>1?` · ${a.tracks.length} sons`:'');c.append(t,s);c.onclick=()=>select(a);c.dataset.id=a.id;g.appendChild(c)})}
 $('#q').oninput=()=>lib&&renderGrid();
 
-function select(a){sel=a;ed=null;document.querySelectorAll('.card').forEach(c=>c.classList.toggle('sel',c.dataset.id==a.id));
+function select(a){sel=a;ed=null;pick=null;document.querySelectorAll('.card').forEach(c=>c.classList.toggle('sel',c.dataset.id==a.id));
 const box=$('#ed');box.innerHTML=`<h2></h2><div class="who"></div>
 <div class="stage empty" id="stage"><img id="cur" alt=""><div class="hint"><b>Dépose une nouvelle pochette</b><span>Image, GIF ou vidéo (pochette animée)</span></div></div>
 <div class="row"><button class="btn ghost" id="choose">Choisir un fichier</button><input type="file" id="one" hidden accept="image/*,.gif,video/*,.mov,.mp4,.m4v"></div>
 <div id="adj"></div>
+<div class="found"><div class="fh"><b>Ou une pochette trouvée sur Internet</b><span>officielle, jusqu’en 3000 × 3000</span></div>
+<div class="fq"><input id="fq" type="search" placeholder="Artiste et album"><button class="btn ghost" id="fgo">Chercher</button></div><div class="fg" id="fg"></div></div>
 <div class="target"><label><input type="radio" name="tg" value="album" checked> Tout l’album</label><label><input type="radio" name="tg" value="some"> Seulement certains sons</label><div class="tracks" id="tl" hidden></div></div>
 <div class="row"><button class="btn" id="go" disabled>Envoyer sur l’iPhone</button></div><div class="bar" id="ebar" style="margin-top:12px;display:none"><i></i></div><div class="status" id="st"></div>`;
 box.querySelector('h2').textContent=a.title;box.querySelector('.who').textContent=a.artist+(a.year?' · '+a.year:'');
@@ -472,10 +573,19 @@ const st=$('#stage');['dragenter','dragover'].forEach(t=>st.addEventListener(t,e
 ['dragleave','drop'].forEach(t=>st.addEventListener(t,e=>{e.preventDefault();st.classList.remove('over')}));
 st.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)loadFile(f)});
 $('#choose').onclick=()=>$('#one').click();$('#one').onchange=e=>{const f=e.target.files[0];if(f)loadFile(f);e.target.value=''};
-$('#go').onclick=sendArt;box.scrollIntoView({block:'nearest',behavior:'smooth'})}
+$('#go').onclick=sendArt;box.scrollIntoView({block:'nearest',behavior:'smooth'});
+$('#fq').value=a.artist+' '+a.title;$('#fgo').onclick=()=>findCovers($('#fq').value);$('#fq').onkeydown=e=>{if(e.key=='Enter')findCovers($('#fq').value)};findCovers($('#fq').value)}
+
+/* Pochettes officielles trouvées sur Internet : un clic pour choisir, puis Envoyer */
+let pick=null;
+async function findCovers(q){const g=$('#fg');if(!g)return;g.innerHTML='<div class="msg">Recherche…</div>';let r=[];try{r=await (await fetch('/api/covers?q='+encodeURIComponent(q),{cache:'no-store'})).json()}catch(e){}
+if(!$('#fg'))return;g.innerHTML='';if(!r.length){g.innerHTML='<div class="msg">Rien trouvé. Essaie avec moins de mots.</div>';return}
+r.forEach(it=>{const b=el('button');const im=el('img');im.loading='lazy';im.src=it.thumb;const t=el('i');t.textContent=it.size>=3000?'3000 px':it.size+' px';b.append(im,t);b.title=it.title+' — '+it.artist+(it.year?' ('+it.year+')':'');
+b.onclick=()=>{pick=it;ed=null;g.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x==b));const st=$('#stage');st.querySelectorAll('canvas,video,img').forEach(n=>n.remove());st.classList.remove('empty');const p=el('img');p.src=it.thumb;st.prepend(p);$('#adj').innerHTML='';
+document.querySelector('input[name=tg][value=album]').checked=true;$('#tl').hidden=true;$('#go').disabled=false;status('Pochette officielle choisie ('+(it.size>=3000?'3000 × 3000':it.size+' × '+it.size)+'). Clique sur Envoyer.')};g.appendChild(b)})}
 
 function kindOf(f){const x=f.name.split('.').pop().toLowerCase();if(f.type.startsWith('video/')||['mp4','mov','m4v'].includes(x))return{kind:'video',ext:x=='mov'?'mov':'mp4'};if(x=='gif'||f.type=='image/gif')return{kind:'gif',ext:'gif'};return{kind:'image',ext:'jpg'}}
-function loadFile(f){const k=kindOf(f),st=$('#stage');st.querySelectorAll('canvas,video,img').forEach(n=>n.remove());st.classList.remove('empty');$('#adj').innerHTML='';status('');
+function loadFile(f){pick=null;document.querySelectorAll('#fg button').forEach(x=>x.classList.remove('on'));const k=kindOf(f),st=$('#stage');st.querySelectorAll('canvas,video,img').forEach(n=>n.remove());st.classList.remove('empty');$('#adj').innerHTML='';status('');
 if(k.kind!='image'){const m=el(k.kind=='video'?'video':'img');m.src=URL.createObjectURL(f);if(k.kind=='video'){m.muted=true;m.loop=true;m.autoplay=true;m.playsInline=true}st.prepend(m);ed={...k,file:f};
 $('#adj').innerHTML='<div class="status">'+(k.kind=='video'?'Vidéo envoyée telle quelle : elle devient la pochette animée.':'GIF envoyé tel quel : il devient la pochette animée.')+'</div>';$('#go').disabled=false;return}
 const img=new Image();img.onload=()=>{ed={kind:'image',ext:'jpg',img,zoom:1,ox:0,oy:0,rot:0,b:100,c:100,s:100};const cv=el('canvas');cv.width=cv.height=800;st.prepend(cv);ed.cv=cv;controls();paint(cv.getContext('2d'),800);drag(cv);$('#go').disabled=false};
@@ -498,7 +608,10 @@ cv.onwheel=e=>{e.preventDefault();ed.zoom=Math.min(4,Math.max(1,ed.zoom*(e.delta
 function status(t,c){const s=$('#st');if(!s)return;s.textContent=t;s.className='status '+(c||'')}
 function render(e,S){const cv=el('canvas');cv.width=cv.height=S;const prev=ed;ed=e;paint(cv.getContext('2d'),S);ed=prev;return new Promise(r=>cv.toBlob(r,'image/jpeg',.92))}
 function put(url,body,onp){return new Promise(res=>{const x=new XMLHttpRequest();x.open('PUT',url);if(onp)x.upload.onprogress=e=>onp(e.loaded/(e.total||1));x.onload=()=>res(x.status==200);x.onerror=()=>res(false);x.send(body)})}
-async function sendArt(){if(!ed||!sel)return;let target;const some=document.querySelector('input[name=tg][value=some]').checked;
+async function sendArt(){if(pick&&sel){$('#go').disabled=true;busy=true;status('L’iPhone télécharge la pochette en haute définition…');let okk=false;
+try{okk=(await fetch('/api/usecover?album='+encodeURIComponent(sel.id)+'&url='+encodeURIComponent(pick.full),{method:'POST'})).ok}catch(e){}
+busy=false;$('#go').disabled=false;if(okk){status('✓ Pochette '+(pick.size>=3000?'3000 × 3000 ':'')+'posée sur l’iPhone','ok');ver[sel.id]=Date.now();renderGrid()}else status('Le téléchargement a échoué. Réessaie, ou choisis une autre pochette.','err');return}
+if(!ed||!sel)return;let target;const some=document.querySelector('input[name=tg][value=some]').checked;
 if(some){const ids=[...document.querySelectorAll('#tl input:checked')].map(i=>i.value);if(!ids.length){status('Coche au moins un son.','err');return}target='tracks='+ids.join(',')}else target='album='+encodeURIComponent(sel.id);
 const body=ed.kind=='image'?await render(ed,3000):ed.file;$('#go').disabled=true;busy=true;const bar=$('#ebar');bar.style.display='block';status('Envoi…');
 const okk=await put(`/api/artwork?ext=${ed.ext}&${target}`,body,p=>bar.querySelector('i').style.width=(p*100)+'%');busy=false;$('#go').disabled=false;

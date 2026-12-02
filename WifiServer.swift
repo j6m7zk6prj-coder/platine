@@ -19,6 +19,10 @@ struct WifiHandlers: Sendable {
     var cover: @Sendable (_ album: String?, _ track: String?, _ size: Int) async -> Data? = { _, _, _ in nil }
     /// Pose une pochette : fichier reçu, album ou sons visés, extension, type (image, gif, video).
     var artwork: @Sendable (_ file: URL, _ album: String?, _ tracks: [UUID], _ ext: String, _ kind: String) async -> Bool = { _, _, _, _, _ in false }
+    /// Pochettes trouvées sur Internet (catalogue Apple, en 3000 × 3000) pour une recherche.
+    var covers: @Sendable (_ query: String) async -> Data = { _ in Data("[]".utf8) }
+    /// Pose sur un album une pochette trouvée sur Internet (l'iPhone la télécharge lui-même).
+    var useCover: @Sendable (_ album: String, _ url: String) async -> Bool = { _, _ in false }
 }
 
 final class WifiServer: @unchecked Sendable {
@@ -155,6 +159,24 @@ private final class HTTPConnection: @unchecked Sendable {
                 queue.async {
                     if let d { self.reply(200, data: d, type: "image/jpeg") } else { self.reply(404, text: "Pas de pochette") }
                 }
+            }
+
+        case ("GET", "/api/covers"):
+            let h = handlers
+            let q = query["q"] ?? ""
+            Task { [self] in
+                let d = await h.covers(q)
+                queue.async { self.reply(200, data: d, type: "application/json") }
+            }
+
+        case ("POST", "/api/usecover"), ("GET", "/api/usecover"):
+            let h = handlers
+            guard let album = query["album"], !album.isEmpty, let url = query["url"] else {
+                return discard(body, length: length, code: 400, text: #"{"ok":false}"#)
+            }
+            Task { [self] in
+                let ok = await h.useCover(album, url)
+                queue.async { self.reply(ok ? 200 : 502, text: ok ? #"{"ok":true}"# : #"{"ok":false}"#, type: "application/json") }
             }
 
         case ("PUT", "/upload"), ("POST", "/upload"):

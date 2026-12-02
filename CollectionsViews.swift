@@ -190,7 +190,12 @@ struct AlbumDetailView: View {
             }
             .background {
                 ZStack(alignment: .top) {
-                    AmbientBackground(track: album.cover, dim: 0.5)
+                    if extended {
+                        // Le fond continue exactement la couleur du bas de la pochette.
+                        EdgeBackground(track: album.cover)
+                    } else {
+                        AmbientBackground(track: album.cover, dim: 0.5)
+                    }
                     if extended {
                         ExtendedArtwork(track: album.cover, scroll: headerBase.map { headerY - $0 } ?? 0)
                     }

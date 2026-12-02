@@ -351,6 +351,19 @@ struct AnimatedImageView: UIViewRepresentable {
 
 // MARK: - Fond liquide teinté par la pochette
 
+/// Fond uni de la couleur du bas de la pochette : la pochette en haut s'y fond sans aucune différence de teinte.
+struct EdgeBackground: View {
+    let track: Track?
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        let c = track.flatMap { library.edgeColor(for: $0) } ?? Color(white: 0.07)
+        c
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.5), value: track?.id)
+    }
+}
+
 struct AmbientBackground: View {
     let track: Track?
     var dim: Double = 0.3

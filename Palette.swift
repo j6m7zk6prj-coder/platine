@@ -98,6 +98,32 @@ enum Palette {
         ]
     }
 
+    /// La couleur exacte du bas de la pochette (moyenne de sa dernière rangée de pixels) :
+    /// le fond de la page prend cette couleur, et la pochette s'y fond sans démarcation, comme dans Musique.
+    static func bottomEdge(of image: UIImage) -> Color {
+        guard let cg = image.cgImage else { return Color(white: 0.08) }
+        let w = 24, h = 24
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ok: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard ok else { return Color(white: 0.08) }
+        // Dans le contexte, la ligne 0 de la mémoire est le haut de l'image : le bas est à la fin.
+        var r = 0.0, g = 0.0, b = 0.0, n = 0.0
+        for y in (h - 2)..<h {
+            for x in 0..<w {
+                let i = (y * w + x) * 4
+                r += Double(px[i]); g += Double(px[i + 1]); b += Double(px[i + 2]); n += 1
+            }
+        }
+        return Color(.sRGB, red: r / n / 255, green: g / n / 255, blue: b / n / 255)
+    }
+
     /// Note de « vie » d'une image : lumineuse et colorée = élevée, noire = proche de 0.
     static func liveliness(of image: UIImage) -> CGFloat {
         guard let cg = image.cgImage else { return 0 }

@@ -71,7 +71,14 @@ struct HomeView: View {
                     }
             }
         }
-        .background { AmbientBackground(track: currentTrack, dim: 0.55) }
+        .background {
+            // Avec le bandeau : le fond est exactement la couleur du bas de la pochette (aucune bande plus claire).
+            if showsBanner, let album = bannerAlbum {
+                EdgeBackground(track: bannerTrack(album))
+            } else {
+                AmbientBackground(track: currentTrack, dim: 0.55)
+            }
+        }
     }
 
     private var content: some View {
