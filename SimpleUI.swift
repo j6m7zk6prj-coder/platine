@@ -87,7 +87,7 @@ struct SimpleRoot: View {
             SimplePlayerSheet()
                 .scrollIndicators(.hidden)
                 .presentationDragIndicator(.hidden)
-                .presentationBackground(SimpleStyle.sheet)
+                .presentationBackground(.ultraThinMaterial)
                 .presentationCornerRadius(12)
         }
         .tint(.blue)
@@ -675,6 +675,7 @@ struct SimpleTrackRow: View {
                     .frame(width: 32, height: 44)
                     .contentShape(Rectangle())
             }
+            .tint(Color.primary)
             .accessibilityLabel("Options")
         }
         .padding(.vertical, number == nil ? 6 : 11)
@@ -693,6 +694,8 @@ struct SimpleTrackRow: View {
 struct SimpleBackHeader: View {
     var title = ""
     var menu: AnyView? = nil
+    /// Faux tant que rien ne passe dessous : l'en-tête reste noir et transparent, comme Sonora.
+    var showsBar = true
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -717,14 +720,19 @@ struct SimpleBackHeader: View {
         .padding(.trailing, 18)
         .frame(height: 44)
         // La barre translucide de Sonora : le contenu passe derrière, flouté, avec un trait fin dessous.
-        .background(.bar)
-        .overlay(alignment: .bottom) { SimpleStyle.line.frame(height: 1 / 3) }
+        .background {
+            Rectangle().fill(.bar).ignoresSafeArea(edges: .top)
+                .opacity(showsBar ? 1 : 0)
+        }
+        .overlay(alignment: .bottom) { SimpleStyle.line.frame(height: 1 / 3).opacity(showsBar ? 1 : 0) }
+        .animation(.easeOut(duration: 0.2), value: showsBar)
     }
 }
 
 struct SimpleAlbumView: View {
     let albumID: String
     @State private var editCover = false
+    @State private var scrolled = false
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
 
@@ -735,6 +743,7 @@ struct SimpleAlbumView: View {
                     VStack(spacing: 0) {
                         GlowArtwork(track: a.cover, animated: true, glow: 10, strength: 0.3)
                             .frame(width: 200, height: 200)
+                            .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < -2 } action: { scrolled = $0 }
                         Text(a.title).font(.system(size: 36, weight: .bold)).multilineTextAlignment(.center)
                             .lineLimit(2).minimumScaleFactor(0.7)
                             .padding(.top, 18)
@@ -770,7 +779,7 @@ struct SimpleAlbumView: View {
                     Button("Changer la pochette de l’album", systemImage: "photo") { editCover = true }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 22))
-                })
+                }, showsBar: scrolled)
             })
         }
         .background(SimpleStyle.bg)
@@ -800,7 +809,7 @@ struct SimplePlayButtons: View {
                 Text(title)
                 Image(systemName: icon)
             }
-            .font(.system(size: 20, weight: .semibold))
+            .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(.blue)
             .frame(maxWidth: .infinity)
             .frame(height: 54)
@@ -1146,13 +1155,15 @@ struct SimplePlayerSheet: View {
         .background {
             // Le fond gris avec les couleurs de la pochette en halo flou, comme le lecteur d'autrefois.
             ZStack {
-                LinearGradient(colors: [SimpleStyle.sheet, SimpleStyle.sheet, SimpleStyle.sheetLow],
+                // Un gris un peu transparent (on devine la page dessous), éclairé par les couleurs
+                // de la pochette autour du titre, comme sur la capture de Sonora.
+                LinearGradient(colors: [SimpleStyle.sheet.opacity(0.9), SimpleStyle.sheet.opacity(0.82), SimpleStyle.sheetLow.opacity(0.88)],
                                startPoint: .top, endPoint: .bottom)
                 ArtworkView(track: t, animated: false, small: true, cornerRadius: 0, bordered: false)
-                    .frame(width: 420, height: 420)
-                    .blur(radius: 90)
-                    .opacity(0.25)
-                    .offset(y: 120)
+                    .frame(width: 520, height: 300)
+                    .blur(radius: 70)
+                    .opacity(0.55)
+                    .offset(y: 90)
                     .animation(.easeInOut(duration: 0.6), value: t?.id)
             }
             .ignoresSafeArea()
