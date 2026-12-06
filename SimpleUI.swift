@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 // et un lecteur plein écran en feuille. Le reste de l'app reviendra fonctionnalité par fonctionnalité.
 
 enum SimpleStyle {
-    static let bar = Color(white: 0.125)
+    static let bar = Color(white: 0.114)
     static let card = Color(white: 0.17)
     static let line = Color.white.opacity(0.12)
     static let secondary = Color.white.opacity(0.55)
@@ -18,15 +18,15 @@ enum SimpleStyle {
 struct GlowArtwork: View {
     let track: Track?
     var radius: CGFloat = 0
-    var glow: CGFloat = 18
-    var strength: Double = 0.55
+    var glow: CGFloat = 8
+    var strength: Double = 0.25
 
     var body: some View {
         ArtworkView(track: track, animated: false, cornerRadius: radius, bordered: false)
             .background {
                 // Le halo de Sonora : une lueur grise douce et uniforme tout autour de la pochette.
                 Rectangle()
-                    .fill(Color(white: 0.5).opacity(strength * 0.55))
+                    .fill(Color.white.opacity(strength))
                     .blur(radius: glow)
             }
     }
@@ -60,7 +60,7 @@ struct SimpleRoot: View {
         .sheet(isPresented: $showPlayer) {
             SimplePlayerSheet()
                 .presentationDragIndicator(.hidden)
-                .presentationBackground(Color(white: 0.15))
+                .presentationBackground(Color(white: 0.145))
                 .presentationCornerRadius(12)
         }
         .tint(.blue)
@@ -78,18 +78,19 @@ struct SimpleTabBar: View {
             item(0, "Bibliothèque", "folder.fill")
             item(1, "Playlists", "music.note")
         }
-        .padding(.top, 7)
+        .padding(.top, 5)
+        .frame(height: 49, alignment: .top)
         .background(SimpleStyle.bar.ignoresSafeArea(edges: .bottom))
     }
 
     private func item(_ i: Int, _ title: String, _ icon: String) -> some View {
         Button { tab = i } label: {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 25)).frame(height: 28)
-                Text(title).font(.system(size: 12, weight: .medium))
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 21)).frame(height: 26)
+                Text(title).font(.system(size: 10, weight: .medium))
             }
             .frame(maxWidth: .infinity)
-            .foregroundStyle(tab == i ? Color.blue : Color.gray)
+            .foregroundStyle(tab == i ? Color.blue : Color(white: 0.56))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -104,34 +105,34 @@ struct SimpleMiniPlayer: View {
 
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
-        HStack(spacing: 18) {
+        HStack(spacing: 19) {
             ArtworkView(track: t, animated: false, small: true, cornerRadius: 0, bordered: false)
                 .frame(width: 50, height: 50)
             Text(t?.title ?? "")
-                .font(.system(size: 20, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { player.previous() } label: { Image(systemName: "backward.fill") }
-                .padding(.trailing, 6)
+                .padding(.trailing, 4)
                 .accessibilityLabel("Précédent")
             Button { player.togglePlay() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .frame(width: 30)
+                    .frame(width: 14)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .padding(.trailing, 6)
+            .padding(.trailing, 4)
             .accessibilityLabel(player.isPlaying ? "Pause" : "Lecture")
             Button { player.next() } label: { Image(systemName: "forward.fill") }
                 .accessibilityLabel("Suivant")
         }
-        .font(.system(size: 24))
+        .font(.system(size: 16))
         .foregroundStyle(Color(white: 0.56))
         .buttonStyle(.plain)
-        .padding(.trailing, 20)
+        .padding(.trailing, 21)
         .frame(height: 50)
         .background(SimpleStyle.bar)
-        .overlay(alignment: .bottom) { Color(white: 0.3).frame(height: 0.5) }
+        .overlay(alignment: .bottom) { Color(white: 0.34).frame(height: 1 / 3) }
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
     }
@@ -201,7 +202,7 @@ struct SimpleLibraryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 header
                 if searching {
                     SimpleSearchField(text: $query)
@@ -209,6 +210,7 @@ struct SimpleLibraryView: View {
                 }
                 SimpleSegments(titles: ["Albums", "Artistes", "Titres seuls"], selection: $section)
                     .padding(.horizontal, -12)
+                    .padding(.top, 6)
                 switch section {
                 case 1: artistList
                 case 2: looseList
@@ -236,8 +238,8 @@ struct SimpleLibraryView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 22) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 29) {
                 Menu {
                     Picker("Trier", selection: $sort) {
                         Text("Ajouts récents").tag(0)
@@ -260,17 +262,18 @@ struct SimpleLibraryView: View {
                 } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Ajouter")
             }
-            .font(.system(size: 26, weight: .regular))
+            .font(.system(size: 23, weight: .regular))
             .foregroundStyle(.blue)
-            .padding(.top, 6)
+            .frame(height: 44)
             .padding(.horizontal, 6)
 
-            HStack(spacing: 16) {
+            HStack(spacing: 17) {
                 Text("Bibliothèque").font(.system(size: 34, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
                 SimplePlayAll(ids: library.tracks.map(\.id))
             }
-            .padding(.top, 14)
-            .padding(.horizontal, 4)
+            .frame(height: 41)
+            .padding(.top, 3)
+            .padding(.horizontal, 5)
         }
     }
 
@@ -296,15 +299,15 @@ struct SimpleLibraryView: View {
                 SimpleEmpty(icon: "square.stack", title: query.isEmpty ? "Aucun album" : "Aucun résultat",
                             text: query.isEmpty ? "Touche + pour importer de la musique." : "")
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 22) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 24) {
                     ForEach(albums) { a in
                         NavigationLink { SimpleAlbumView(albumID: a.id) } label: {
-                            VStack(spacing: 1) {
-                                GlowArtwork(track: a.cover, glow: 14)
+                            VStack(spacing: 2) {
+                                GlowArtwork(track: a.cover)
                                     .aspectRatio(1, contentMode: .fit)
-                                    .padding(.bottom, 6)
-                                Text(a.title).font(.system(size: 20, weight: .semibold)).lineLimit(1)
-                                Text(a.artist).font(.system(size: 20)).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                                    .padding(.bottom, 5)
+                                Text(a.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                Text(a.artist).font(.system(size: 15)).foregroundStyle(Color(white: 0.55)).lineLimit(1)
                             }
                         }
                         .buttonStyle(.plain)
@@ -316,7 +319,7 @@ struct SimpleLibraryView: View {
                     }
                 }
                 .padding(.horizontal, 4)
-                .padding(.top, 18)
+                .padding(.top, 19)
             }
         }
     }
@@ -374,13 +377,13 @@ struct SimplePlayAll: View {
             Button { player.play(ids: ids, shuffled: true) } label: { Image(systemName: "shuffle") }
                 .accessibilityLabel("Tout lire en aléatoire")
         }
-        .font(.system(size: 17, weight: .medium))
+        .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.blue)
         .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .frame(height: 32)
+        .padding(.horizontal, 13)
+        .frame(height: 34)
         .background(Capsule().fill(Color(white: 0.1)))
-        .overlay(Capsule().strokeBorder(Color(white: 0.2), lineWidth: 1))
+        .overlay(Capsule().strokeBorder(Color(white: 0.14), lineWidth: 1))
         .disabled(ids.isEmpty)
     }
 }
@@ -389,22 +392,30 @@ struct SimpleSegments: View {
     let titles: [String]
     @Binding var selection: Int
 
+    private let back = Color(red: 26 / 255, green: 25 / 255, blue: 29 / 255)
+    private let thumb = Color(red: 81 / 255, green: 80 / 255, blue: 86 / 255)
+    private let divider = Color(red: 53 / 255, green: 52 / 255, blue: 56 / 255)
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(titles.indices, id: \.self) { i in
-                Button { withAnimation(.easeOut(duration: 0.2)) { selection = i } } label: {
+                Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { selection = i } } label: {
                     Text(titles[i])
-                        .font(.system(size: 17))
+                        .font(.system(size: 13, weight: selection == i ? .semibold : .regular))
+                        .foregroundStyle(.white)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 28)
+                        .frame(height: 27)
                         .background {
-                            if selection == i { RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.36)) }
+                            if selection == i {
+                                RoundedRectangle(cornerRadius: 7).fill(thumb)
+                                    .shadow(color: .black.opacity(0.12), radius: 4, y: 3)
+                                    .matchedGeometryEffect(id: "thumb", in: ns)
+                            }
                         }
                         .overlay(alignment: .leading) {
                             if i > 0, selection != i, selection != i - 1 {
-                                Color(white: 0.36).frame(width: 1, height: 16)
+                                divider.frame(width: 1, height: 13)
                             }
                         }
                         .contentShape(Rectangle())
@@ -413,9 +424,14 @@ struct SimpleSegments: View {
                 .accessibilityAddTraits(selection == i ? AccessibilityTraits.isSelected : AccessibilityTraits())
             }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.15)))
+        .padding(2.5)
+        .frame(height: 32)
+        .background(RoundedRectangle(cornerRadius: 9).fill(back))
+        // La petite vibration au changement de section, comme le sélecteur d'iOS.
+        .sensoryFeedback(.selection, trigger: selection)
     }
+
+    @Namespace private var ns
 }
 
 struct SimpleSearchField: View {
@@ -557,7 +573,7 @@ struct SimpleAlbumView: View {
             if let a = library.album(albumID) {
                 ScrollView {
                     VStack(spacing: 0) {
-                        GlowArtwork(track: a.cover, glow: 22, strength: 0.6)
+                        GlowArtwork(track: a.cover)
                             .frame(width: 236, height: 236)
                             .padding(.top, 8)
                         Text(a.title).font(.system(size: 30, weight: .bold)).multilineTextAlignment(.center).padding(.top, 22)
@@ -853,91 +869,91 @@ struct SimplePlayerSheet: View {
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
         VStack(spacing: 0) {
-            Capsule().fill(Color.white.opacity(0.3)).frame(width: 38, height: 5).padding(.top, 8)
+            Capsule().fill(Color(white: 0.52)).frame(width: 40, height: 5).frame(height: 24)
             Text(t?.album.isEmpty == false ? t!.album : (t?.displayArtist ?? ""))
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 17, weight: .medium))
                 .lineLimit(1)
-                .padding(.top, 14)
                 .padding(.horizontal, 40)
+                .frame(height: 44)
             if showQueue {
                 SimpleQueue(close: { withAnimation(.easeInOut(duration: 0.25)) { showQueue = false } })
                     .transition(.opacity)
             } else {
-                Spacer(minLength: 12)
-                GlowArtwork(track: t, glow: 24, strength: 0.5)
+                ArtworkView(track: t, animated: false, cornerRadius: 0, bordered: false)
                     .aspectRatio(1, contentMode: .fit)
-                    .padding(.horizontal, 44)
+                    .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                    .padding(.horizontal, 45)
                     // Comme le lecteur classique : la pochette se rétracte en pause.
-                    .scaleEffect(player.isPlaying ? 1 : 0.84)
-                    .shadow(color: .black.opacity(player.isPlaying ? 0.5 : 0.25), radius: player.isPlaying ? 20 : 8, y: 10)
+                    .scaleEffect(player.isPlaying ? 1 : 0.86)
                     .animation(.spring(response: 0.45, dampingFraction: 0.72), value: player.isPlaying)
-                VStack(spacing: 4) {
-                    Text(t?.title ?? "").font(.title3.bold()).lineLimit(1)
-                    Text(t?.displayArtist ?? "").font(.body).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
-                }
-                .padding(.top, 22)
-                .padding(.horizontal, 24)
-                .transition(.opacity)
-                Spacer(minLength: 12)
+                    .padding(.top, 6)
+                Text(t?.title ?? "").font(.system(size: 22, weight: .bold)).lineLimit(1)
+                    .frame(height: 30)
+                    .padding(.top, 14)
+                    .padding(.horizontal, 24)
+                Text(t?.displayArtist ?? "").font(.system(size: 17)).foregroundStyle(Color(white: 0.5)).lineLimit(1)
+                    .frame(height: 22)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 24)
+                Spacer(minLength: 16)
             }
-            SimpleScrubber().padding(.horizontal, 26)
-            HStack {
+            SimpleScrubber()
+            HStack(spacing: 0) {
                 Button { player.setShuffle(!player.shuffle) } label: {
-                    Image(systemName: "shuffle").font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(player.shuffle ? Color.blue : SimpleStyle.secondary)
+                    Image(systemName: "shuffle").font(.system(size: 16))
+                        .foregroundStyle(player.shuffle ? Color.blue : Color(white: 0.5))
+                        .frame(width: 68, height: 60)
                 }
                 .accessibilityLabel("Aléatoire")
-                Spacer()
-                Button { player.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 30)) }
-                    .accessibilityLabel("Précédent")
-                Spacer()
+                Button { player.previous() } label: {
+                    Image(systemName: "backward.fill").font(.system(size: 24)).frame(width: 75, height: 60)
+                }
+                .accessibilityLabel("Précédent")
                 Button { player.togglePlay() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 42))
-                        .frame(width: 56, height: 56)
+                        .font(.system(size: 40))
+                        .frame(width: 75, height: 60)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .accessibilityLabel(player.isPlaying ? "Pause" : "Lecture")
-                Spacer()
-                Button { player.next() } label: { Image(systemName: "forward.fill").font(.system(size: 30)) }
-                    .accessibilityLabel("Suivant")
-                Spacer()
+                Button { player.next() } label: {
+                    Image(systemName: "forward.fill").font(.system(size: 24)).frame(width: 75, height: 60)
+                }
+                .accessibilityLabel("Suivant")
                 Button { player.cycleRepeat() } label: {
-                    Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(player.repeatMode == .off ? SimpleStyle.secondary : Color.blue)
+                    Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: 16))
+                        .foregroundStyle(player.repeatMode == .off ? Color(white: 0.5) : Color.blue)
+                        .frame(width: 68, height: 60)
                 }
                 .accessibilityLabel("Répéter")
             }
             .foregroundStyle(.white)
             .buttonStyle(.plain)
-            .padding(.horizontal, 30)
-            .padding(.top, 14)
-            SimpleVolume(model: volume).padding(.horizontal, 26).padding(.top, 18)
-            HStack {
-                Spacer()
-                RoutePicker().frame(width: 40, height: 40)
-                Spacer()
+            .padding(.top, 15)
+            SimpleVolume(model: volume).padding(.top, 21)
+            HStack(spacing: 56) {
+                RoutePicker().frame(width: 24, height: 24).frame(height: 44)
                 Button { withAnimation(.easeInOut(duration: 0.25)) { showQueue.toggle() } } label: {
-                    Image(systemName: "list.bullet").font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(showQueue ? Color.blue : SimpleStyle.secondary)
-                        .frame(width: 40, height: 40)
+                    Image(systemName: "list.triangle").font(.system(size: 20))
+                        .foregroundStyle(showQueue ? Color.blue : Color(white: 0.5))
+                        .frame(width: 24, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("À suivre")
-                Spacer()
             }
-            .padding(.top, 14)
-            .padding(.bottom, 10)
+            .padding(.top, 13)
+            .padding(.bottom, 17)
         }
         .background { HiddenVolumeView(model: volume).frame(width: 1, height: 1).opacity(0.01).allowsHitTesting(false) }
         .background {
             // Le fond gris avec les couleurs de la pochette en halo flou, comme le lecteur d'autrefois.
             ZStack {
-                LinearGradient(colors: [Color(white: 0.23), Color(white: 0.13)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Color(white: 0.145), Color(white: 0.145), Color(white: 0.175)],
+                               startPoint: .top, endPoint: .bottom)
                 ArtworkView(track: t, animated: false, small: true, cornerRadius: 0, bordered: false)
                     .frame(width: 420, height: 420)
                     .blur(radius: 90)
-                    .opacity(0.55)
+                    .opacity(0.25)
                     .offset(y: 120)
                     .animation(.easeInOut(duration: 0.6), value: t?.id)
             }
@@ -1029,6 +1045,47 @@ extension SimpleQueue {
 }
 
 /// Barre de progression avec un rond blanc, et les temps dessous.
+/// Une barre comme le UISlider d'iOS : piste de 4 pt, rond de 17 pt, on tire le rond depuis là où il est
+/// (le doigt ne le fait pas sauter), et il suit le doigt en continu.
+struct SimpleSlider: View {
+    var value: Double              // 0…1
+    var onChange: (Double) -> Void
+    var onEnd: (Double) -> Void = { _ in }
+    @State private var start: Double?
+    @State private var live: Double?
+
+    var body: some View {
+        GeometryReader { g in
+            let thumb: CGFloat = 17
+            let usable = max(1, g.size.width - thumb)
+            let v = min(1, max(0, live ?? value))
+            let x = usable * v
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color(red: 60 / 255, green: 59 / 255, blue: 63 / 255)).frame(height: 4)
+                Capsule().fill(.white).frame(width: x + thumb / 2, height: 4)
+                Circle().fill(.white)
+                    .frame(width: thumb, height: thumb)
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                    .offset(x: x)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { d in
+                    if start == nil { start = v }
+                    let n = min(1, max(0, (start ?? v) + Double(d.translation.width / usable)))
+                    live = n
+                    onChange(n)
+                }
+                .onEnded { _ in
+                    if let l = live { onEnd(l) }
+                    start = nil
+                    live = nil
+                })
+        }
+    }
+}
+
 struct SimpleScrubber: View {
     @Environment(Player.self) private var player
     @State private var dragValue: Double?
@@ -1037,34 +1094,23 @@ struct SimpleScrubber: View {
         TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying || dragValue != nil)) { _ in
             let dur = max(player.duration, 1)
             let value = dragValue ?? min(player.liveTime, dur)
-            VStack(spacing: 6) {
-                GeometryReader { g in
-                    let x = g.size.width * value / dur
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.25)).frame(height: 4)
-                        Capsule().fill(Color.white.opacity(0.85)).frame(width: max(0, x), height: 4)
-                        Circle().fill(.white).frame(width: dragValue != nil ? 22 : 14, height: dragValue != nil ? 22 : 14)
-                            .offset(x: x - (dragValue != nil ? 11 : 7))
-                            .animation(.easeOut(duration: 0.15), value: dragValue != nil)
-                    }
-                    .frame(height: 24)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { v in dragValue = min(dur, max(0, Double(v.location.x / g.size.width) * dur)) }
-                        .onEnded { _ in
-                            if let d = dragValue { player.seek(to: d) }
-                            dragValue = nil
-                        })
-                }
-                .frame(height: 24)
+            VStack(spacing: 0) {
+                SimpleSlider(value: value / dur,
+                             onChange: { dragValue = $0 * dur },
+                             onEnd: { player.seek(to: $0 * dur); dragValue = nil })
+                    .frame(height: 20)
+                    .padding(.horizontal, 32)
                 HStack {
                     Text(formatTime(value))
                     Spacer()
-                    Text("-" + formatTime(max(0, dur - value)))
+                    Text("- " + formatTime(max(0, dur - value)))
                 }
-                .font(.caption2)
+                .font(.system(size: 13))
                 .monospacedDigit()
-                .foregroundStyle(SimpleStyle.secondary)
+                .foregroundStyle(.white)
+                .frame(height: 16)
+                .padding(.leading, 19)
+                .padding(.trailing, 16)
             }
         }
     }
@@ -1074,28 +1120,23 @@ struct SimpleVolume: View {
     let model: VolumeModel
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "speaker.fill").font(.footnote)
-            GeometryReader { g in
-                let x = g.size.width * CGFloat(model.volume)
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.25)).frame(height: 4)
-                    Capsule().fill(Color.white.opacity(0.85)).frame(width: max(0, x), height: 4)
-                    Circle().fill(.white).frame(width: 22, height: 22).offset(x: x - 11)
-                }
-                .frame(height: 30)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { v in
-                        model.holding = true
-                        model.set(Float(min(1, max(0, v.location.x / g.size.width))))
-                    }
-                    .onEnded { _ in model.release() })
-            }
-            .frame(height: 30)
-            Image(systemName: "speaker.wave.3.fill").font(.footnote)
+        HStack(spacing: 0) {
+            Image(systemName: "speaker.fill").font(.system(size: 16))
+                .frame(width: 11, alignment: .leading)
+                .padding(.trailing, 23)
+            SimpleSlider(value: Double(model.volume),
+                         onChange: { v in model.holding = true; model.set(Float(v)) },
+                         onEnd: { _ in model.release() })
+                // Les boutons de l'iPhone font glisser le rond doucement, sans à-coup.
+                .animation(model.holding ? nil : .easeOut(duration: 0.25), value: model.volume)
+            Image(systemName: "speaker.wave.3.fill").font(.system(size: 16))
+                .frame(width: 24, alignment: .trailing)
+                .padding(.leading, 21)
         }
-        .foregroundStyle(SimpleStyle.secondary)
+        .foregroundStyle(.white)
+        .frame(height: 30)
+        .padding(.leading, 18)
+        .padding(.trailing, 15)
         .accessibilityElement()
         .accessibilityLabel("Volume")
         .accessibilityValue("\(Int(model.volume * 100)) %")
