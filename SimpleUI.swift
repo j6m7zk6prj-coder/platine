@@ -252,7 +252,8 @@ struct SimpleLibraryView: View {
     }
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: 0) {
+            // L'en-tête et le sélecteur restent en place ; les pochettes passent derrière, comme Sonora.
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if searching {
@@ -266,6 +267,12 @@ struct SimpleLibraryView: View {
                 SimpleSegments(titles: ["Albums", "Artistes", "Titres seuls"], selection: $section)
                     .padding(.horizontal, -12)
                     .padding(.top, 6)
+            }
+            .padding(.horizontal, 12)
+            .background(SimpleStyle.bg.ignoresSafeArea(edges: .top))
+            .zIndex(1)
+            .animation(.easeOut(duration: 0.2), value: searching)
+            ScrollView {
                 Group {
                     switch section {
                     case 1: artistList
@@ -274,10 +281,10 @@ struct SimpleLibraryView: View {
                     }
                 }
                 .transaction { $0.animation = nil }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 20)
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 20)
-            .animation(.easeOut(duration: 0.2), value: searching)
+            .scrollClipDisabled()
         }
         .scrollDismissesKeyboard(.immediately)
         .scrollIndicators(.hidden)
@@ -492,6 +499,9 @@ struct SimplePlayAll: View {
 struct SimpleSegments: View {
     let titles: [String]
     @Binding var selection: Int
+    @State private var leftEdge: CGFloat = 0
+    @State private var rightEdge: CGFloat = 1
+    @State private var moving = false
 
     private let back = SimpleStyle.dynRGB((26, 25, 29), (238, 238, 239))
     private let thumb = SimpleStyle.dynRGB((81, 80, 86), (255, 255, 255))
@@ -511,8 +521,10 @@ struct SimpleSegments: View {
                 RoundedRectangle(cornerRadius: 7)
                     .fill(thumb)
                     .shadow(color: .black.opacity(0.12), radius: 4, y: 3)
-                    .frame(width: w, height: 27)
-                    .offset(x: 2.5 + w * CGFloat(selection))
+                    .frame(width: max(w, w * (rightEdge - leftEdge)), height: 27)
+                    // Pendant le trajet, la pastille s'étire puis se resserre, comme le sélecteur d'iOS.
+                    .scaleEffect(y: moving ? 1.06 : 1)
+                    .offset(x: 2.5 + w * leftEdge)
                 HStack(spacing: 0) {
                     ForEach(titles.indices, id: \.self) { i in
                         Text(titles[i])
@@ -523,7 +535,7 @@ struct SimpleSegments: View {
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 guard selection != i else { return }
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { selection = i }
+                                move(to: i)
                             }
                             .accessibilityElement()
                             .accessibilityLabel(titles[i])
@@ -536,8 +548,24 @@ struct SimpleSegments: View {
         }
         .frame(height: 32)
         .background(RoundedRectangle(cornerRadius: 9).fill(back))
+        .onAppear { leftEdge = CGFloat(selection); rightEdge = CGFloat(selection + 1) }
         // La petite vibration au changement de section, comme le sélecteur d'iOS.
         .sensoryFeedback(.selection, trigger: selection)
+    }
+
+    private func move(to i: Int) {
+        let goingRight = i > selection
+        selection = i
+        let fast = Animation.spring(response: 0.26, dampingFraction: 0.82)
+        let slow = Animation.spring(response: 0.46, dampingFraction: 0.78)
+        // Le bord qui part devant file vite, l'autre suit avec du retard : la pastille s'étire.
+        withAnimation(goingRight ? fast : slow) { rightEdge = CGFloat(i + 1) }
+        withAnimation(goingRight ? slow : fast) { leftEdge = CGFloat(i) }
+        withAnimation(.easeOut(duration: 0.15)) { moving = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(220))
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { moving = false }
+        }
     }
 }
 
@@ -617,7 +645,7 @@ struct SimpleTrackRow: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(track.title).font(.body).foregroundStyle(current ? Color.blue : Color.primary).lineLimit(1)
-                Text(track.displayArtist).font(.footnote).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                Text(track.displayArtist).font(.system(size: 15)).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             Text(formatTime(track.duration)).font(.footnote).foregroundStyle(SimpleStyle.secondary).monospacedDigit()
@@ -649,7 +677,7 @@ struct SimpleTrackRow: View {
             }
             .accessibilityLabel("Options")
         }
-        .padding(.vertical, number == nil ? 6 : 9)
+        .padding(.vertical, number == nil ? 6 : 11)
         .overlay(alignment: .bottom) {
             SimpleStyle.line.frame(height: 0.5).padding(.leading, number == nil ? 58 : 0)
         }
@@ -670,9 +698,9 @@ struct SimpleBackHeader: View {
     var body: some View {
         HStack {
             Button { dismiss() } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold))
-                    Text("Retour")
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left").font(.system(size: 22, weight: .medium))
+                    Text("Retour").font(.system(size: 20))
                 }
             }
             .foregroundStyle(.blue)
@@ -685,8 +713,12 @@ struct SimpleBackHeader: View {
                 Color.clear.frame(width: 70, height: 1)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 9)
+        .padding(.trailing, 18)
         .frame(height: 44)
+        // La barre translucide de Sonora : le contenu passe derrière, flouté, avec un trait fin dessous.
+        .background(.bar)
+        .overlay(alignment: .bottom) { SimpleStyle.line.frame(height: 1 / 3) }
     }
 }
 
@@ -701,15 +733,17 @@ struct SimpleAlbumView: View {
             if let a = library.album(albumID) {
                 ScrollView {
                     VStack(spacing: 0) {
-                        GlowArtwork(track: a.cover, animated: true)
-                            .frame(width: 236, height: 236)
-                            .padding(.top, 28)
-                        Text(a.title).font(.system(size: 30, weight: .bold)).multilineTextAlignment(.center).padding(.top, 22)
+                        GlowArtwork(track: a.cover, animated: true, glow: 10, strength: 0.3)
+                            .frame(width: 200, height: 200)
+                        Text(a.title).font(.system(size: 36, weight: .bold)).multilineTextAlignment(.center)
+                            .lineLimit(2).minimumScaleFactor(0.7)
+                            .padding(.top, 18)
                         NavigationLink { SimpleArtistView(artistID: a.tracks[0].displayArtist.lowercased()) } label: {
-                            Text(a.artist).font(.title3).foregroundStyle(SimpleStyle.secondary)
+                            Text(a.artist).font(.system(size: 19)).foregroundStyle(SimpleStyle.secondary)
                         }
                         .buttonStyle(.plain)
-                        SimplePlayButtons(ids: a.tracks.map(\.id), source: a.title).padding(.top, 22)
+                        .padding(.top, 2)
+                        SimplePlayButtons(ids: a.tracks.map(\.id), source: a.title).padding(.top, 26)
                         LazyVStack(spacing: 0) {
                             ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
                                 SimpleTrackRow(track: t, number: i + 1, queue: a.tracks.map(\.id), source: a.title)
@@ -738,7 +772,6 @@ struct SimpleAlbumView: View {
                     Image(systemName: "ellipsis.circle").font(.system(size: 22))
                 })
             })
-            .background(SimpleStyle.bg)
         }
         .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
@@ -754,25 +787,24 @@ struct SimplePlayButtons: View {
     @Environment(Player.self) private var player
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 32) {
             button("Lire", "play.fill") { SimpleSource.set(source); player.play(ids: ids, shuffled: false) }
             button("Aléatoire", "shuffle") { SimpleSource.set(source); player.play(ids: ids, shuffled: true) }
         }
-        .padding(.horizontal, 8)
         .disabled(ids.isEmpty)
     }
 
     private func button(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 22) {
+            HStack(spacing: 40) {
                 Text(title)
                 Image(systemName: icon)
             }
-            .font(.title3.weight(.semibold))
+            .font(.system(size: 20, weight: .semibold))
             .foregroundStyle(.blue)
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .background(RoundedRectangle(cornerRadius: 10).fill(SimpleStyle.button))
+            .frame(height: 54)
+            .background(RoundedRectangle(cornerRadius: 12).fill(SimpleStyle.button))
         }
         .buttonStyle(.plain)
     }
@@ -820,7 +852,7 @@ struct SimpleArtistView: View {
                 SimpleEmpty(icon: "music.mic", title: "Artiste introuvable", text: "")
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(SimpleStyle.bg) }
+        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader() }
         .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -993,7 +1025,7 @@ struct SimplePlaylistView: View {
                 SimpleEmpty(icon: "music.note.list", title: "Playlist introuvable", text: "")
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(SimpleStyle.bg) }
+        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader() }
         .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
     }
