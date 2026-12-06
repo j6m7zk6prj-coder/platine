@@ -85,11 +85,14 @@ struct SimpleRoot: View {
         .animation(.easeOut(duration: 0.25), value: player.currentID == nil)
         .sheet(isPresented: $showPlayer) {
             SimplePlayerSheet()
+                .scrollIndicators(.hidden)
                 .presentationDragIndicator(.hidden)
                 .presentationBackground(SimpleStyle.sheet)
                 .presentationCornerRadius(12)
         }
         .tint(.blue)
+        // Pas de barre de défilement nulle part, comme Sonora.
+        .scrollIndicators(.hidden)
         .preferredColorScheme(lightMode ? .light : .dark)
     }
 }
@@ -277,6 +280,7 @@ struct SimpleLibraryView: View {
             .animation(.easeOut(duration: 0.2), value: searching)
         }
         .scrollDismissesKeyboard(.immediately)
+        .scrollIndicators(.hidden)
         .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showWifi) { WifiTransferView() }
@@ -1075,8 +1079,6 @@ struct SimplePlayerSheet: View {
             .padding(.top, 15)
             SimpleVolume(model: volume).padding(.top, 21)
             HStack(spacing: 44) {
-                RoutePicker(tint: .systemBlue).frame(width: 24, height: 24).frame(height: 44)
-                SimpleSpeedMenu()
                 Button {
                     withAnimation(.easeInOut(duration: 0.25)) { showLyrics.toggle(); if showLyrics { showQueue = false } }
                 } label: {
@@ -1086,6 +1088,8 @@ struct SimplePlayerSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Paroles")
+                RoutePicker(tint: .systemBlue).frame(width: 24, height: 24).frame(height: 44)
+                SimpleSpeedMenu()
                 Button { withAnimation(.easeInOut(duration: 0.25)) { showQueue.toggle(); if showQueue { showLyrics = false } } } label: {
                     Image(systemName: "list.triangle").font(.system(size: 20))
                         .foregroundStyle(showQueue ? Color.blue : Color(white: 0.5))
@@ -1179,42 +1183,71 @@ struct SimpleLyrics: View {
     }
 
     private func synced(_ lines: [LyricLine]) -> some View {
-        TimelineView(.animation(minimumInterval: 0.1, paused: !player.isPlaying)) { _ in
-            let now = player.liveTime + 0.2
-            let active = lines.lastIndex { $0.time <= now }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 22) {
-                        Color.clear.frame(height: 120)
-                        ForEach(Array(lines.enumerated()), id: \.element.id) { i, l in
-                            Text(l.isInterlude ? "•••" : l.text)
-                                .font(.system(size: 24, weight: .bold))
-                                .multilineTextAlignment(.center)
-                                .foregroundStyle(i == active ? Color.primary : Color.primary.opacity(0.28))
-                                .scaleEffect(i == active ? 1 : 0.94)
-                                .animation(.easeOut(duration: 0.35), value: active)
-                                .frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying)) { _ in
+                let _ = player.currentTime
+                let now = player.liveTime + 0.2
+                let active = lines.lastIndex { $0.time <= now }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            Color.clear.frame(height: 30)
+                            ForEach(Array(lines.enumerated()), id: \.element.id) { i, l in
+                                let end = i + 1 < lines.count ? lines[i + 1].time : l.time + 5
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(formatTime(l.time))
+                                        .font(.system(size: 12, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(i == active ? Color.blue : SimpleStyle.secondary)
+                                    SimpleGlowLine(text: l.isInterlude ? "• • •" : l.text, start: l.time, end: end,
+                                                   active: i == active, past: (active ?? -1) > i)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .onTapGesture { player.seek(to: l.time) }
                                 .id(l.id)
+                            }
+                            Color.clear.frame(height: 260)
                         }
-                        Color.clear.frame(height: 200)
+                        .padding(.horizontal, 24)
                     }
-                    .padding(.horizontal, 28)
-                }
-                .scrollIndicators(.hidden)
-                .mask(fade)
-                .onAppear {
-                    if let active { proxy.scrollTo(lines[active].id, anchor: .center) }
-                }
-                .onChange(of: active) { _, a in
-                    guard let a else { return }
-                    withAnimation(.spring(response: 0.6, dampingFraction: 0.86)) {
-                        proxy.scrollTo(lines[a].id, anchor: .center)
+                    .scrollIndicators(.hidden)
+                    .mask(fade)
+                    .onAppear {
+                        if let active { proxy.scrollTo(lines[active].id, anchor: UnitPoint(x: 0.5, y: 0.3)) }
+                    }
+                    .onChange(of: active) { _, a in
+                        guard let a else { return }
+                        withAnimation(.spring(response: 0.7, dampingFraction: 0.86)) {
+                            proxy.scrollTo(lines[a].id, anchor: UnitPoint(x: 0.5, y: 0.3))
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// La pochette à gauche avec son halo, le titre, l'artiste et le temps.
+    private var header: some View {
+        HStack(spacing: 14) {
+            GlowArtwork(track: track, animated: true, glow: 10, strength: 0.3)
+                .frame(width: 64, height: 64)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title).font(.system(size: 17, weight: .bold)).lineLimit(1)
+                Text(track.displayArtist).font(.system(size: 15)).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text("\(formatTime(player.liveTime)) / \(formatTime(player.duration))")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(SimpleStyle.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
     }
 
     private var fade: some View {
@@ -1230,6 +1263,61 @@ struct SimpleLyrics: View {
         let found = await LyricsService.search(title: track.title, artist: track.artist, duration: track.duration)
         searching = false
         if let found { library.setLyrics(id, found) } else { notFound = true }
+    }
+}
+
+/// Une ligne qui s'illumine lettre par lettre pendant qu'elle est chantée, avec sa lueur.
+struct SimpleGlowLine: View {
+    let text: String
+    let start: Double
+    let end: Double
+    let active: Bool
+    let past: Bool
+    @Environment(Player.self) private var player
+    @State private var height: CGFloat = 0
+
+    private let size: CGFloat = 26
+
+    var body: some View {
+        label
+            .foregroundStyle(Color.primary.opacity(past ? 0.45 : 0.25))
+            .overlay(alignment: .topLeading) {
+                if active {
+                    TimelineView(.animation(paused: !player.isPlaying)) { _ in
+                        let _ = player.currentTime
+                        label
+                            .foregroundStyle(Color.primary)
+                            .mask(alignment: .topLeading) { SweepMask(progress: progress(player.liveTime), rows: rows) }
+                    }
+                    // La lueur : deux halos, un serré et un large.
+                    .shadow(color: Color.primary.opacity(0.7), radius: 4)
+                    .shadow(color: Color.primary.opacity(0.35), radius: 12)
+                    .transition(.opacity)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .scaleEffect(active ? 1 : 0.97, anchor: .leading)
+            .animation(.spring(response: 0.5, dampingFraction: 0.85), value: active)
+            .accessibilityLabel(text)
+    }
+
+    private var label: some View {
+        Text(text).font(.system(size: size, weight: .bold)).lineSpacing(4)
+    }
+
+    private var rows: Int {
+        max(1, Int(((height + 4) / (size * 1.2 + 4)).rounded()))
+    }
+
+    /// Avance lettre par lettre : la progression saute d'une lettre à la suivante, avec un petit fondu.
+    private func progress(_ time: Double) -> Double {
+        let length = max(0.6, min(end - start, 8) * 0.9)
+        let p = min(1, max(0, (time + 0.2 - start) / length))
+        let n = Double(max(1, text.count))
+        let step = (p * n).rounded(.down)
+        let frac = min(1, (p * n - step) * 3)
+        return min(1, (step + frac) / n)
     }
 }
 
