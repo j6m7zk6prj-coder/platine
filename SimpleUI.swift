@@ -8,10 +8,33 @@ import UniformTypeIdentifiers
 // et un lecteur plein écran en feuille. Le reste de l'app reviendra fonctionnalité par fonctionnalité.
 
 enum SimpleStyle {
-    static let bar = Color(white: 0.114)
-    static let card = Color(white: 0.17)
-    static let line = Color.white.opacity(0.12)
-    static let secondary = Color.white.opacity(0.55)
+    /// Une couleur pour le mode sombre et une pour le mode clair.
+    static func dyn(_ dark: Double, _ light: Double, alpha: Double = 1) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .light
+            ? UIColor(white: light, alpha: alpha) : UIColor(white: dark, alpha: alpha) })
+    }
+    static func dynRGB(_ d: (Double, Double, Double), _ l: (Double, Double, Double)) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .light
+            ? UIColor(red: l.0 / 255, green: l.1 / 255, blue: l.2 / 255, alpha: 1)
+            : UIColor(red: d.0 / 255, green: d.1 / 255, blue: d.2 / 255, alpha: 1) })
+    }
+    static let bg = dyn(0, 1)
+    static let bar = dyn(0.114, 0.97)
+    static let card = dyn(0.17, 0.93)
+    static let sheet = dyn(0.145, 0.97)
+    static let sheetLow = dyn(0.175, 0.93)
+    static let button = dyn(0.13, 0.94)
+    static let separator = dyn(0.34, 0.8)
+    static let grabber = dyn(0.52, 0.78)
+    static let line = Color(UIColor { $0.userInterfaceStyle == .light
+        ? UIColor(white: 0, alpha: 0.12) : UIColor(white: 1, alpha: 0.12) })
+    static let secondary = Color(UIColor { $0.userInterfaceStyle == .light
+        ? UIColor(white: 0, alpha: 0.5) : UIColor(white: 1, alpha: 0.55) })
+    /// Le halo : une lueur claire en mode sombre, une ombre douce en mode clair.
+    static func halo(_ strength: Double) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .light
+            ? UIColor(white: 0, alpha: strength * 0.9) : UIColor(white: 1, alpha: strength) })
+    }
 }
 
 /// La pochette avec son halo lumineux : une copie floue derrière elle, de ses propres couleurs.
@@ -27,7 +50,7 @@ struct GlowArtwork: View {
             .background {
                 // Le halo de Sonora : une lueur grise douce et uniforme tout autour de la pochette.
                 Rectangle()
-                    .fill(Color.white.opacity(strength))
+                    .fill(SimpleStyle.halo(strength))
                     .blur(radius: glow)
             }
     }
@@ -38,6 +61,7 @@ struct SimpleRoot: View {
     @Environment(Player.self) private var player
     @State private var tab = 0
     @State private var showPlayer = false
+    @AppStorage("simpleLightMode") private var lightMode = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -56,16 +80,17 @@ struct SimpleRoot: View {
             }
             SimpleTabBar(tab: $tab)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(SimpleStyle.bg.ignoresSafeArea())
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.easeOut(duration: 0.25), value: player.currentID == nil)
         .sheet(isPresented: $showPlayer) {
             SimplePlayerSheet()
                 .presentationDragIndicator(.hidden)
-                .presentationBackground(Color(white: 0.145))
+                .presentationBackground(SimpleStyle.sheet)
                 .presentationCornerRadius(12)
         }
         .tint(.blue)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(lightMode ? .light : .dark)
     }
 }
 
@@ -111,7 +136,7 @@ struct SimpleMiniPlayer: View {
                 .frame(width: 50, height: 50)
             Text(t?.title ?? "")
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { player.previous() } label: { Image(systemName: "backward.fill") }
@@ -133,7 +158,7 @@ struct SimpleMiniPlayer: View {
         .padding(.trailing, 21)
         .frame(height: 50)
         .background(SimpleStyle.bar)
-        .overlay(alignment: .bottom) { Color(white: 0.34).frame(height: 1 / 3) }
+        .overlay(alignment: .bottom) { SimpleStyle.separator.frame(height: 1 / 3) }
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
     }
@@ -167,6 +192,7 @@ struct SimpleToast: View {
 
 struct SimpleLibraryView: View {
     @Environment(Library.self) private var library
+    @AppStorage("simpleLightMode") private var lightMode = false
     @Environment(AppSettings.self) private var settings
     @Environment(Player.self) private var player
     @AppStorage("simpleSection") private var section = 0
@@ -207,8 +233,12 @@ struct SimpleLibraryView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if searching {
-                    SimpleSearchField(text: $query)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    SimpleSearchField(text: $query) {
+                        query = ""
+                        searching = false
+                    }
+                    .padding(.top, 6)
+                    .transition(.opacity)
                 }
                 SimpleSegments(titles: ["Albums", "Artistes", "Titres seuls"], selection: $section)
                     .padding(.horizontal, -12)
@@ -227,7 +257,7 @@ struct SimpleLibraryView: View {
             .animation(.easeOut(duration: 0.2), value: searching)
         }
         .scrollDismissesKeyboard(.immediately)
-        .background(Color.black)
+        .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showWifi) { WifiTransferView() }
         .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
@@ -238,7 +268,7 @@ struct SimpleLibraryView: View {
         }
         .sheet(isPresented: $showReview) {
             SimpleImportReview(urls: picked, mode: importMode ?? .loose)
-                .presentationBackground(Color(white: 0.1))
+                .presentationBackground(SimpleStyle.sheet)
         }
     }
 
@@ -255,8 +285,10 @@ struct SimpleLibraryView: View {
                 .accessibilityLabel("Trier")
                 Spacer()
                 Button {
-                    searching.toggle()
-                    if !searching { query = "" }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        searching.toggle()
+                        if !searching { query = "" }
+                    }
                 } label: { Image(systemName: "magnifyingglass") }
                 .accessibilityLabel("Rechercher")
                 Menu {
@@ -267,6 +299,9 @@ struct SimpleLibraryView: View {
                     Divider()
                     Toggle(isOn: Bindable(settings).animatedArtwork) {
                         Label("Pochettes animées", systemImage: "play.square.stack")
+                    }
+                    Toggle(isOn: $lightMode) {
+                        Label("Mode clair", systemImage: "sun.max")
                     }
                 } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Ajouter")
@@ -391,8 +426,8 @@ struct SimplePlayAll: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 13)
         .frame(height: 34)
-        .background(Capsule().fill(Color(white: 0.1)))
-        .overlay(Capsule().strokeBorder(Color(white: 0.14), lineWidth: 1))
+        .background(Capsule().fill(SimpleStyle.dyn(0.1, 0.94)))
+        .overlay(Capsule().strokeBorder(SimpleStyle.dyn(0.14, 0.86), lineWidth: 1))
         .disabled(ids.isEmpty)
     }
 }
@@ -401,9 +436,9 @@ struct SimpleSegments: View {
     let titles: [String]
     @Binding var selection: Int
 
-    private let back = Color(red: 26 / 255, green: 25 / 255, blue: 29 / 255)
-    private let thumb = Color(red: 81 / 255, green: 80 / 255, blue: 86 / 255)
-    private let divider = Color(red: 53 / 255, green: 52 / 255, blue: 56 / 255)
+    private let back = SimpleStyle.dynRGB((26, 25, 29), (238, 238, 239))
+    private let thumb = SimpleStyle.dynRGB((81, 80, 86), (255, 255, 255))
+    private let divider = SimpleStyle.dynRGB((53, 52, 56), (200, 200, 204))
 
     var body: some View {
         GeometryReader { g in
@@ -425,7 +460,7 @@ struct SimpleSegments: View {
                     ForEach(titles.indices, id: \.self) { i in
                         Text(titles[i])
                             .font(.system(size: 13, weight: selection == i ? .semibold : .regular))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                             .lineLimit(1)
                             .frame(width: w, height: 32)
                             .contentShape(Rectangle())
@@ -451,9 +486,23 @@ struct SimpleSegments: View {
 
 struct SimpleSearchField: View {
     @Binding var text: String
+    var cancel: () -> Void = {}
     @FocusState private var focused: Bool
 
     var body: some View {
+        HStack(spacing: 10) {
+            field
+            Button("Annuler") {
+                focused = false
+                cancel()
+            }
+            .foregroundStyle(.blue)
+        }
+        .onAppear { focused = true }
+        .onDisappear { focused = false }
+    }
+
+    private var field: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(SimpleStyle.secondary)
             TextField("Rechercher", text: $text)
@@ -465,9 +514,8 @@ struct SimpleSearchField: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 38)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.17)))
-        .onAppear { focused = true }
+        .frame(height: 36)
+        .background(RoundedRectangle(cornerRadius: 10).fill(SimpleStyle.card))
     }
 }
 
@@ -510,7 +558,7 @@ struct SimpleTrackRow: View {
                     .frame(width: 46, height: 46)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(track.title).font(.body).foregroundStyle(current ? Color.blue : .white).lineLimit(1)
+                Text(track.title).font(.body).foregroundStyle(current ? Color.blue : Color.primary).lineLimit(1)
                 Text(track.displayArtist).font(.footnote).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -537,7 +585,7 @@ struct SimpleTrackRow: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 32, height: 44)
                     .contentShape(Rectangle())
             }
@@ -597,7 +645,7 @@ struct SimpleAlbumView: View {
                     VStack(spacing: 0) {
                         GlowArtwork(track: a.cover, animated: true)
                             .frame(width: 236, height: 236)
-                            .padding(.top, 8)
+                            .padding(.top, 28)
                         Text(a.title).font(.system(size: 30, weight: .bold)).multilineTextAlignment(.center).padding(.top, 22)
                         NavigationLink { SimpleArtistView(artistID: a.tracks[0].displayArtist.lowercased()) } label: {
                             Text(a.artist).font(.title3).foregroundStyle(SimpleStyle.secondary)
@@ -623,6 +671,7 @@ struct SimpleAlbumView: View {
                 SimpleEmpty(icon: "square.stack", title: "Album introuvable", text: "")
             }
         }
+        .scrollClipDisabled()
         .safeAreaInset(edge: .top, spacing: 0) {
             SimpleBackHeader(menu: library.album(albumID).map { a in
                 AnyView(Menu {
@@ -631,9 +680,9 @@ struct SimpleAlbumView: View {
                     Image(systemName: "ellipsis.circle").font(.system(size: 22))
                 })
             })
-            .background(Color.black)
+            .background(SimpleStyle.bg)
         }
-        .background(Color.black)
+        .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $editCover) {
             if let a = library.album(albumID) { ArtworkEditor(trackID: a.tracks[0].id, albumID: a.id) }
@@ -664,7 +713,7 @@ struct SimplePlayButtons: View {
             .foregroundStyle(.blue)
             .frame(maxWidth: .infinity)
             .frame(height: 52)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.13)))
+            .background(RoundedRectangle(cornerRadius: 10).fill(SimpleStyle.button))
         }
         .buttonStyle(.plain)
     }
@@ -712,8 +761,8 @@ struct SimpleArtistView: View {
                 SimpleEmpty(icon: "music.mic", title: "Artiste introuvable", text: "")
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(Color.black) }
-        .background(Color.black)
+        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(SimpleStyle.bg) }
+        .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -771,7 +820,7 @@ struct SimpleImportReview: View {
                 .padding(.horizontal, 16)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.primary)
     }
 
     private func save() {
@@ -845,7 +894,7 @@ struct SimplePlaylistsView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 20)
         }
-        .background(Color.black)
+        .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
         .alert("Nouvelle playlist", isPresented: $naming) {
             TextField("Nom", text: $name)
@@ -885,8 +934,8 @@ struct SimplePlaylistView: View {
                 SimpleEmpty(icon: "music.note.list", title: "Playlist introuvable", text: "")
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(Color.black) }
-        .background(Color.black)
+        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(SimpleStyle.bg) }
+        .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -904,7 +953,7 @@ struct SimplePlayerSheet: View {
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
         VStack(spacing: 0) {
-            Capsule().fill(Color(white: 0.52)).frame(width: 40, height: 5).frame(height: 24)
+            Capsule().fill(SimpleStyle.grabber).frame(width: 40, height: 5).frame(height: 24)
             Text(t?.album.isEmpty == false ? t!.album : (t?.displayArtist ?? ""))
                 .font(.system(size: 17, weight: .medium))
                 .lineLimit(1)
@@ -914,12 +963,12 @@ struct SimplePlayerSheet: View {
                 SimpleQueue(close: { withAnimation(.easeInOut(duration: 0.25)) { showQueue = false } })
                     .transition(.opacity)
             } else if showLyrics, let t {
-                LyricsPane(track: t)
-                    .padding(.horizontal, 8)
+                SimpleLyrics(track: t)
                     .transition(.opacity)
             } else {
                 ArtworkView(track: t, animated: true, cornerRadius: 0, bordered: false)
                     .aspectRatio(1, contentMode: .fit)
+                    .clipped()
                     .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
                     .padding(.horizontal, 45)
                     // Comme le lecteur classique : la pochette se rétracte en pause.
@@ -928,6 +977,7 @@ struct SimplePlayerSheet: View {
                     .padding(.top, 6)
                 Text(t?.title ?? "").font(.system(size: 22, weight: .bold)).lineLimit(1)
                     .frame(height: 30)
+                    .zIndex(1)
                     .padding(.top, 14)
                     .padding(.horizontal, 24)
                 Text(t?.displayArtist ?? "").font(.system(size: 17)).foregroundStyle(Color(white: 0.5)).lineLimit(1)
@@ -966,7 +1016,7 @@ struct SimplePlayerSheet: View {
                 }
                 .accessibilityLabel("Répéter")
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .buttonStyle(.plain)
             .padding(.top, 15)
             SimpleVolume(model: volume).padding(.top, 21)
@@ -993,11 +1043,20 @@ struct SimplePlayerSheet: View {
             .padding(.top, 13)
             .padding(.bottom, 17)
         }
-        .background { HiddenVolumeView(model: volume).frame(width: 1, height: 1).opacity(0.01).allowsHitTesting(false) }
+        .background(alignment: .topLeading) {
+            // Le contrôle de volume d'iOS, invisible : il servait de « pilule » sombre au milieu du lecteur.
+            HiddenVolumeView(model: volume)
+                .frame(width: 1, height: 1)
+                .clipped()
+                .opacity(0.001)
+                .offset(x: -50, y: -50)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .background {
             // Le fond gris avec les couleurs de la pochette en halo flou, comme le lecteur d'autrefois.
             ZStack {
-                LinearGradient(colors: [Color(white: 0.145), Color(white: 0.145), Color(white: 0.175)],
+                LinearGradient(colors: [SimpleStyle.sheet, SimpleStyle.sheet, SimpleStyle.sheetLow],
                                startPoint: .top, endPoint: .bottom)
                 ArtworkView(track: t, animated: false, small: true, cornerRadius: 0, bordered: false)
                     .frame(width: 420, height: 420)
@@ -1008,8 +1067,115 @@ struct SimplePlayerSheet: View {
             }
             .ignoresSafeArea()
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.primary)
         .onChange(of: player.currentID) { _, id in if id == nil { dismiss() } }
+    }
+}
+
+/// Les paroles dans le lecteur : centrées, la ligne chantée en blanc, les autres estompées,
+/// et le texte monte en douceur pour garder la ligne chantée au milieu.
+struct SimpleLyrics: View {
+    let track: Track
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+    @State private var lines: [LyricLine]?
+    @State private var searching = false
+    @State private var notFound = false
+
+    var body: some View {
+        Group {
+            if let lines, !lines.isEmpty {
+                synced(lines)
+            } else if let l = track.lyrics, !l.isEmpty {
+                ScrollView {
+                    Text(LyricsParser.plainText(l))
+                        .font(.system(size: 20, weight: .semibold))
+                        .lineSpacing(10)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Color.primary.opacity(0.85))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 40)
+                        .padding(.horizontal, 28)
+                }
+                .scrollIndicators(.hidden)
+                .mask(fade)
+            } else if searching {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 12) {
+                    Text("Pas de paroles").font(.system(size: 20, weight: .semibold))
+                    Text(notFound ? "Aucune parole trouvée pour ce morceau." : "Ce morceau n’a pas encore de paroles.")
+                        .font(.subheadline).foregroundStyle(SimpleStyle.secondary)
+                    Button("Chercher les paroles") { Task { await search() } }
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.blue)
+                        .padding(.top, 4)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 30)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .task(id: track.id.uuidString + (track.lyrics ?? "")) {
+            lines = track.lyrics.flatMap { LyricsParser.isSynced($0) ? LyricsParser.parse($0) : nil }
+            if track.lyrics == nil && !notFound { await search() }
+        }
+        .onChange(of: track.id) { _, _ in notFound = false }
+    }
+
+    private func synced(_ lines: [LyricLine]) -> some View {
+        TimelineView(.animation(minimumInterval: 0.1, paused: !player.isPlaying)) { _ in
+            let now = player.liveTime + 0.2
+            let active = lines.lastIndex { $0.time <= now }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 22) {
+                        Color.clear.frame(height: 120)
+                        ForEach(Array(lines.enumerated()), id: \.element.id) { i, l in
+                            Text(l.isInterlude ? "•••" : l.text)
+                                .font(.system(size: 24, weight: .bold))
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(i == active ? Color.primary : Color.primary.opacity(0.28))
+                                .scaleEffect(i == active ? 1 : 0.94)
+                                .animation(.easeOut(duration: 0.35), value: active)
+                                .frame(maxWidth: .infinity)
+                                .contentShape(Rectangle())
+                                .onTapGesture { player.seek(to: l.time) }
+                                .id(l.id)
+                        }
+                        Color.clear.frame(height: 200)
+                    }
+                    .padding(.horizontal, 28)
+                }
+                .scrollIndicators(.hidden)
+                .mask(fade)
+                .onAppear {
+                    if let active { proxy.scrollTo(lines[active].id, anchor: .center) }
+                }
+                .onChange(of: active) { _, a in
+                    guard let a else { return }
+                    withAnimation(.spring(response: 0.6, dampingFraction: 0.86)) {
+                        proxy.scrollTo(lines[a].id, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private var fade: some View {
+        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
+                               .init(color: .black, location: 0.85), .init(color: .clear, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
+    private func search() async {
+        guard !searching else { return }
+        let id = track.id
+        searching = true
+        let found = await LyricsService.search(title: track.title, artist: track.artist, duration: track.duration)
+        searching = false
+        if let found { library.setLyrics(id, found) } else { notFound = true }
     }
 }
 
@@ -1141,8 +1307,8 @@ struct SimpleSlider: View {
             let v = min(1, max(0, live ?? value))
             let x = usable * v
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(red: 60 / 255, green: 59 / 255, blue: 63 / 255)).frame(height: 4)
-                Capsule().fill(.white).frame(width: x + thumb / 2, height: 4)
+                Capsule().fill(SimpleStyle.dynRGB((60, 59, 63), (209, 209, 214))).frame(height: 4)
+                Capsule().fill(SimpleStyle.dyn(1, 0.3)).frame(width: x + thumb / 2, height: 4)
                 Circle().fill(.white)
                     .frame(width: thumb, height: thumb)
                     .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
@@ -1187,7 +1353,7 @@ struct SimpleScrubber: View {
                 }
                 .font(.system(size: 13))
                 .monospacedDigit()
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .frame(height: 16)
                 .padding(.leading, 19)
                 .padding(.trailing, 16)
@@ -1213,7 +1379,7 @@ struct SimpleVolume: View {
                 .frame(width: 24, alignment: .trailing)
                 .padding(.leading, 21)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.primary)
         .frame(height: 30)
         .padding(.leading, 18)
         .padding(.trailing, 15)
