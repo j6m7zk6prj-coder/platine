@@ -17,12 +17,13 @@ enum SimpleStyle {
 /// La pochette avec son halo lumineux : une copie floue derrière elle, de ses propres couleurs.
 struct GlowArtwork: View {
     let track: Track?
+    var animated = false
     var radius: CGFloat = 0
     var glow: CGFloat = 8
     var strength: Double = 0.25
 
     var body: some View {
-        ArtworkView(track: track, animated: false, cornerRadius: radius, bordered: false)
+        ArtworkView(track: track, animated: animated, cornerRadius: radius, bordered: false)
             .background {
                 // Le halo de Sonora : une lueur grise douce et uniforme tout autour de la pochette.
                 Rectangle()
@@ -166,6 +167,7 @@ struct SimpleToast: View {
 
 struct SimpleLibraryView: View {
     @Environment(Library.self) private var library
+    @Environment(AppSettings.self) private var settings
     @Environment(Player.self) private var player
     @AppStorage("simpleSection") private var section = 0
     @AppStorage("simpleSort") private var sort = 0
@@ -211,11 +213,14 @@ struct SimpleLibraryView: View {
                 SimpleSegments(titles: ["Albums", "Artistes", "Titres seuls"], selection: $section)
                     .padding(.horizontal, -12)
                     .padding(.top, 6)
-                switch section {
-                case 1: artistList
-                case 2: looseList
-                default: albumGrid
+                Group {
+                    switch section {
+                    case 1: artistList
+                    case 2: looseList
+                    default: albumGrid
+                    }
                 }
+                .transaction { $0.animation = nil }
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 20)
@@ -259,6 +264,10 @@ struct SimpleLibraryView: View {
                     Button("Importer des titres", systemImage: "music.note") { open(.loose) }
                     Button("Synchroniser les nouveaux imports", systemImage: "arrow.triangle.2.circlepath") { sync() }
                     Button("Autres méthodes (Wi‑Fi)", systemImage: "info.circle") { showWifi = true }
+                    Divider()
+                    Toggle(isOn: Bindable(settings).animatedArtwork) {
+                        Label("Pochettes animées", systemImage: "play.square.stack")
+                    }
                 } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Ajouter")
             }
@@ -397,41 +406,47 @@ struct SimpleSegments: View {
     private let divider = Color(red: 53 / 255, green: 52 / 255, blue: 56 / 255)
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(titles.indices, id: \.self) { i in
-                Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { selection = i } } label: {
-                    Text(titles[i])
-                        .font(.system(size: 13, weight: selection == i ? .semibold : .regular))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 27)
-                        .background {
-                            if selection == i {
-                                RoundedRectangle(cornerRadius: 7).fill(thumb)
-                                    .shadow(color: .black.opacity(0.12), radius: 4, y: 3)
-                                    .matchedGeometryEffect(id: "thumb", in: ns)
-                            }
-                        }
-                        .overlay(alignment: .leading) {
-                            if i > 0, selection != i, selection != i - 1 {
-                                divider.frame(width: 1, height: 13)
-                            }
-                        }
-                        .contentShape(Rectangle())
+        GeometryReader { g in
+            let w = (g.size.width - 5) / CGFloat(max(titles.count, 1))
+            ZStack(alignment: .leading) {
+                // Les traits entre les sections, cachés à côté de la sélection.
+                ForEach(1..<max(titles.count, 1), id: \.self) { i in
+                    divider.frame(width: 1, height: 13)
+                        .offset(x: 2.5 + w * CGFloat(i) - 0.5)
+                        .opacity(i == selection || i == selection + 1 ? 0 : 1)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selection == i ? AccessibilityTraits.isSelected : AccessibilityTraits())
+                // Une seule pastille qui glisse : rien ne disparaît ni ne clignote.
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(thumb)
+                    .shadow(color: .black.opacity(0.12), radius: 4, y: 3)
+                    .frame(width: w, height: 27)
+                    .offset(x: 2.5 + w * CGFloat(selection))
+                HStack(spacing: 0) {
+                    ForEach(titles.indices, id: \.self) { i in
+                        Text(titles[i])
+                            .font(.system(size: 13, weight: selection == i ? .semibold : .regular))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .frame(width: w, height: 32)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                guard selection != i else { return }
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { selection = i }
+                            }
+                            .accessibilityElement()
+                            .accessibilityLabel(titles[i])
+                            .accessibilityAddTraits(selection == i ? [.isButton, .isSelected] : .isButton)
+                    }
+                }
+                .padding(.horizontal, 2.5)
             }
+            .frame(width: g.size.width, height: 32, alignment: .leading)
         }
-        .padding(2.5)
         .frame(height: 32)
         .background(RoundedRectangle(cornerRadius: 9).fill(back))
         // La petite vibration au changement de section, comme le sélecteur d'iOS.
         .sensoryFeedback(.selection, trigger: selection)
     }
-
-    @Namespace private var ns
 }
 
 struct SimpleSearchField: View {
@@ -485,6 +500,8 @@ struct SimpleTrackRow: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
 
+    @State private var editArt = false
+
     var body: some View {
         let current = player.currentID == track.id
         HStack(spacing: 12) {
@@ -514,6 +531,7 @@ struct SimpleTrackRow: View {
                     }
                 }
                 Divider()
+                Button("Changer la pochette", systemImage: "photo") { editArt = true }
                 Button("Supprimer de la bibliothèque", systemImage: "trash", role: .destructive) {
                     library.remove([track.id])
                 }
@@ -531,6 +549,7 @@ struct SimpleTrackRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { player.play(ids: queue, startAt: track.id) }
+        .sheet(isPresented: $editArt) { ArtworkEditor(trackID: track.id) }
     }
 }
 
@@ -539,6 +558,7 @@ struct SimpleTrackRow: View {
 /// En-tête des pages poussées : retour à gauche (le geste de glisser marche aussi).
 struct SimpleBackHeader: View {
     var title = ""
+    var menu: AnyView? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -553,10 +573,11 @@ struct SimpleBackHeader: View {
             Spacer()
             Text(title).font(.headline).lineLimit(1)
             Spacer()
-            Image(systemName: "ellipsis.circle")
-                .font(.system(size: 22))
-                .foregroundStyle(.blue)
-                .opacity(0)
+            if let menu {
+                menu.foregroundStyle(.blue).frame(minWidth: 70, alignment: .trailing)
+            } else {
+                Color.clear.frame(width: 70, height: 1)
+            }
         }
         .padding(.horizontal, 12)
         .frame(height: 44)
@@ -565,6 +586,7 @@ struct SimpleBackHeader: View {
 
 struct SimpleAlbumView: View {
     let albumID: String
+    @State private var editCover = false
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
 
@@ -573,7 +595,7 @@ struct SimpleAlbumView: View {
             if let a = library.album(albumID) {
                 ScrollView {
                     VStack(spacing: 0) {
-                        GlowArtwork(track: a.cover)
+                        GlowArtwork(track: a.cover, animated: true)
                             .frame(width: 236, height: 236)
                             .padding(.top, 8)
                         Text(a.title).font(.system(size: 30, weight: .bold)).multilineTextAlignment(.center).padding(.top, 22)
@@ -601,9 +623,21 @@ struct SimpleAlbumView: View {
                 SimpleEmpty(icon: "square.stack", title: "Album introuvable", text: "")
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(Color.black) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            SimpleBackHeader(menu: library.album(albumID).map { a in
+                AnyView(Menu {
+                    Button("Changer la pochette de l’album", systemImage: "photo") { editCover = true }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 22))
+                })
+            })
+            .background(Color.black)
+        }
         .background(Color.black)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $editCover) {
+            if let a = library.album(albumID) { ArtworkEditor(trackID: a.tracks[0].id, albumID: a.id) }
+        }
     }
 }
 
@@ -864,6 +898,7 @@ struct SimplePlayerSheet: View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var showQueue = false
+    @State private var showLyrics = false
     @State private var volume = VolumeModel()
 
     var body: some View {
@@ -878,8 +913,12 @@ struct SimplePlayerSheet: View {
             if showQueue {
                 SimpleQueue(close: { withAnimation(.easeInOut(duration: 0.25)) { showQueue = false } })
                     .transition(.opacity)
+            } else if showLyrics, let t {
+                LyricsPane(track: t)
+                    .padding(.horizontal, 8)
+                    .transition(.opacity)
             } else {
-                ArtworkView(track: t, animated: false, cornerRadius: 0, bordered: false)
+                ArtworkView(track: t, animated: true, cornerRadius: 0, bordered: false)
                     .aspectRatio(1, contentMode: .fit)
                     .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
                     .padding(.horizontal, 45)
@@ -931,9 +970,19 @@ struct SimplePlayerSheet: View {
             .buttonStyle(.plain)
             .padding(.top, 15)
             SimpleVolume(model: volume).padding(.top, 21)
-            HStack(spacing: 56) {
+            HStack(spacing: 44) {
                 RoutePicker().frame(width: 24, height: 24).frame(height: 44)
-                Button { withAnimation(.easeInOut(duration: 0.25)) { showQueue.toggle() } } label: {
+                SimpleSpeedMenu()
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) { showLyrics.toggle(); if showLyrics { showQueue = false } }
+                } label: {
+                    Image(systemName: "quote.bubble").font(.system(size: 20))
+                        .foregroundStyle(showLyrics ? Color.blue : Color(white: 0.5))
+                        .frame(width: 24, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Paroles")
+                Button { withAnimation(.easeInOut(duration: 0.25)) { showQueue.toggle(); if showQueue { showLyrics = false } } } label: {
                     Image(systemName: "list.triangle").font(.system(size: 20))
                         .foregroundStyle(showQueue ? Color.blue : Color(white: 0.5))
                         .frame(width: 24, height: 44)
@@ -961,6 +1010,37 @@ struct SimplePlayerSheet: View {
         }
         .foregroundStyle(.white)
         .onChange(of: player.currentID) { _, id in if id == nil { dismiss() } }
+    }
+}
+
+/// La vitesse : Slowed, Normal, Speed up ou Nightcore. Un menu iOS classique, l'icône passe en bleu si elle est changée.
+struct SimpleSpeedMenu: View {
+    @Environment(Player.self) private var player
+
+    private let choices: [(String, SoundEffect, String)] = [
+        ("Slowed", .slowed, "tortoise"),
+        ("Normal", .original, "circle"),
+        ("Speed up", .spedUp, "hare"),
+        ("Nightcore", .nightcore, "bolt"),
+    ]
+
+    var body: some View {
+        let current = SoundEffect.speedGroup.contains(player.effect) ? player.effect : .original
+        Menu {
+            Picker("Vitesse", selection: Binding(get: { current }, set: { player.setEffect($0) })) {
+                ForEach(choices, id: \.0) { c in
+                    Label(c.0, systemImage: c.2).tag(c.1)
+                }
+            }
+        } label: {
+            Image(systemName: current == .original ? "gauge.with.dots.needle.50percent"
+                  : current == .slowed ? "gauge.with.dots.needle.0percent" : "gauge.with.dots.needle.100percent")
+                .font(.system(size: 20))
+                .foregroundStyle(current == .original ? Color(white: 0.5) : Color.blue)
+                .frame(width: 24, height: 44)
+        }
+        .sensoryFeedback(.selection, trigger: player.effect)
+        .accessibilityLabel("Vitesse")
     }
 }
 
