@@ -93,6 +93,7 @@ struct AlbumDetailView: View {
     @State private var editArtist = ""
     /// Comme Musique : le titre de l'album apparaît en haut quand on a fait défiler sous l'en-tête.
     @State private var titleInBar = false
+    @State private var showArtist = false
 
     private var currentID: String { renamedID ?? albumID }
 
@@ -141,9 +142,7 @@ struct AlbumDetailView: View {
                             .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 110 } action: { hidden in
                                 withAnimation(.easeInOut(duration: 0.2)) { titleInBar = hidden }
                             }
-                        NavigationLink {
-                            ArtistDetailView(artistID: album.tracks[0].displayArtist.lowercased())
-                        } label: {
+                        Button { showArtist = true } label: {
                             Text(album.artist).font(.title3)
                         }
                         .buttonStyle(.plain)
@@ -207,6 +206,9 @@ struct AlbumDetailView: View {
             }
             .plainList()
             .navigationTitle(titleInBar ? album.title : "")
+            .navigationDestination(isPresented: $showArtist) {
+                ArtistDetailView(artistID: album.tracks[0].displayArtist.lowercased())
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -240,9 +242,15 @@ struct AlbumDetailView: View {
             }
             .background {
                 ZStack(alignment: .top) {
-                    // Comme Musique : un fond uni de la couleur de la pochette (un peu assombri pour le texte).
-                    EdgeBackground(track: album.cover)
-                    if !extended { Color.black.opacity(0.22).ignoresSafeArea() }
+                    if extended {
+                        // Pochette animée en grand : le fond continue la couleur de son bas.
+                        EdgeBackground(track: album.cover)
+                    } else {
+                        // Comme Musique : toute la page prend la couleur qui domine la pochette.
+                        (library.dominantColor(for: album.cover) ?? Color(white: 0.12))
+                            .ignoresSafeArea()
+                            .animation(.easeInOut(duration: 0.4), value: album.cover.id)
+                    }
                     if extended {
                         ExtendedArtwork(track: album.cover, scroll: headerBase.map { headerY - $0 } ?? 0)
                     }

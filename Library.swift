@@ -479,6 +479,17 @@ final class Library {
         return thumb
     }
 
+    /// Couleur qui domine la pochette (fond d'une page d'album).
+    func dominantColor(for t: Track) -> Color? {
+        guard let url = artworkURL(t) else { return nil }
+        let key = "dom-" + url.lastPathComponent
+        if let p = palettes[key]?.first { return p }
+        guard let img = thumbnail(for: t) else { return nil }
+        let c = Palette.dominant(of: img)
+        palettes[key] = [c]
+        return c
+    }
+
     /// Couleur du bas de la pochette, pour un fond qui la continue exactement.
     func edgeColor(for t: Track) -> Color? {
         guard let url = artworkURL(t) else { return nil }

@@ -98,6 +98,63 @@ enum Palette {
         ]
     }
 
+    /// La couleur qui domine la pochette, pour le fond d'une page d'album (comme Musique : Carré → marron doré).
+    /// On regroupe les pixels par teinte et on garde la famille la plus présente (les noirs et les blancs
+    /// ne comptent presque pas), puis on la ramène à une luminosité de fond lisible sous du texte blanc.
+    static func dominant(of image: UIImage) -> Color {
+        guard let cg = image.cgImage else { return Color(white: 0.12) }
+        let side = 32
+        var px = [UInt8](repeating: 0, count: side * side * 4)
+        let ok: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard ok else { return Color(white: 0.12) }
+        let bins = 18
+        var weight = [CGFloat](repeating: 0, count: bins)
+        var sumR = [CGFloat](repeating: 0, count: bins), sumG = sumR, sumB = sumR
+        var grayW: CGFloat = 0, gr: CGFloat = 0, gg: CGFloat = 0, gb: CGFloat = 0
+        for i in stride(from: 0, to: px.count, by: 4) {
+            let r = CGFloat(px[i]) / 255, g = CGFloat(px[i + 1]) / 255, b = CGFloat(px[i + 2]) / 255
+            let c = hsb(r, g, b)
+            if c.s < 0.15 || c.b < 0.08 {
+                // Les gris comptent un peu (une pochette en noir et blanc garde un fond gris).
+                let w = 0.15 * (0.3 + c.b)
+                grayW += w; gr += r * w; gg += g * w; gb += b * w
+                continue
+            }
+            let k = min(bins - 1, Int(c.h * CGFloat(bins)))
+            // Une couleur bien présente et assez lumineuse pèse plus lourd.
+            let w = c.s * (0.25 + c.b)
+            weight[k] += w; sumR[k] += r * w; sumG[k] += g * w; sumB[k] += b * w
+        }
+        // Chaque famille de teinte absorbe ses voisines, pour ne pas couper une couleur en deux.
+        var best = -1, bestW: CGFloat = 0
+        for k in 0..<bins {
+            let w = weight[k] + 0.5 * (weight[(k + bins - 1) % bins] + weight[(k + 1) % bins])
+            if w > bestW { bestW = w; best = k }
+        }
+        var r: CGFloat, g: CGFloat, b: CGFloat
+        if best >= 0, bestW > grayW * 0.6 {
+            var tw: CGFloat = 0; r = 0; g = 0; b = 0
+            for k in [(best + bins - 1) % bins, best, (best + 1) % bins] {
+                tw += weight[k]; r += sumR[k]; g += sumG[k]; b += sumB[k]
+            }
+            r /= tw; g /= tw; b /= tw
+        } else if grayW > 0 {
+            r = gr / grayW; g = gg / grayW; b = gb / grayW
+        } else {
+            return Color(white: 0.12)
+        }
+        let c = hsb(r, g, b)
+        // Un fond comme Musique : la teinte de la pochette, assez sombre pour le texte blanc.
+        return Color(hue: Double(c.h), saturation: Double(min(0.75, c.s * 0.95)), brightness: Double(min(0.36, max(0.2, c.b * 0.55))))
+    }
+
     /// La couleur exacte du bas de la pochette (moyenne de sa dernière rangée de pixels) :
     /// le fond de la page prend cette couleur, et la pochette s'y fond sans démarcation, comme dans Musique.
     static func bottomEdge(of image: UIImage) -> Color {

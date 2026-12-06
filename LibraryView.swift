@@ -272,7 +272,7 @@ struct TrackRows: View {
                 .onTapGesture {
                     if isCurrent { ui.openPlayer() } else { player.play(ids: tracks.map(\.id), startAt: t.id) }
                 }
-                .listRowBackground(isCurrent ? Color.primary.opacity(0.07) : Color.clear)
+                .listRowBackground(Color.clear)
                 .listRowSeparatorTint(.primary.opacity(0.1))
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     Button { player.playNext([t.id]) } label: {
