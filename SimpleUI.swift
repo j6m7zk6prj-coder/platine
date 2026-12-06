@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 // et un lecteur plein écran en feuille. Le reste de l'app reviendra fonctionnalité par fonctionnalité.
 
 enum SimpleStyle {
-    static let bar = Color(white: 0.11)
+    static let bar = Color(white: 0.125)
     static let card = Color(white: 0.17)
     static let line = Color.white.opacity(0.12)
     static let secondary = Color.white.opacity(0.55)
@@ -24,10 +24,10 @@ struct GlowArtwork: View {
     var body: some View {
         ArtworkView(track: track, animated: false, cornerRadius: radius, bordered: false)
             .background {
-                ArtworkView(track: track, animated: false, small: true, cornerRadius: radius, bordered: false)
-                    .scaleEffect(1.04)
+                // Le halo de Sonora : une lueur grise douce et uniforme tout autour de la pochette.
+                Rectangle()
+                    .fill(Color(white: 0.5).opacity(strength * 0.55))
                     .blur(radius: glow)
-                    .opacity(strength)
             }
     }
 }
@@ -85,8 +85,8 @@ struct SimpleTabBar: View {
     private func item(_ i: Int, _ title: String, _ icon: String) -> some View {
         Button { tab = i } label: {
             VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 21))
-                Text(title).font(.system(size: 10, weight: .medium))
+                Image(systemName: icon).font(.system(size: 25)).frame(height: 28)
+                Text(title).font(.system(size: 12, weight: .medium))
             }
             .frame(maxWidth: .infinity)
             .foregroundStyle(tab == i ? Color.blue : Color.gray)
@@ -104,31 +104,34 @@ struct SimpleMiniPlayer: View {
 
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
-        HStack(spacing: 14) {
+        HStack(spacing: 18) {
             ArtworkView(track: t, animated: false, small: true, cornerRadius: 0, bordered: false)
-                .frame(width: 64, height: 64)
+                .frame(width: 50, height: 50)
             Text(t?.title ?? "")
-                .font(.body.weight(.medium))
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.white)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { player.previous() } label: { Image(systemName: "backward.fill") }
+                .padding(.trailing, 6)
                 .accessibilityLabel("Précédent")
             Button { player.togglePlay() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .frame(width: 26)
+                    .frame(width: 30)
                     .contentTransition(.symbolEffect(.replace))
             }
+            .padding(.trailing, 6)
             .accessibilityLabel(player.isPlaying ? "Pause" : "Lecture")
             Button { player.next() } label: { Image(systemName: "forward.fill") }
                 .accessibilityLabel("Suivant")
         }
-        .font(.system(size: 20))
-        .foregroundStyle(.white.opacity(0.85))
+        .font(.system(size: 24))
+        .foregroundStyle(Color(white: 0.56))
         .buttonStyle(.plain)
-        .padding(.trailing, 16)
-        .frame(height: 64)
+        .padding(.trailing, 20)
+        .frame(height: 50)
         .background(SimpleStyle.bar)
-        .overlay(alignment: .bottom) { SimpleStyle.line.frame(height: 0.5) }
+        .overlay(alignment: .bottom) { Color(white: 0.3).frame(height: 0.5) }
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
     }
@@ -205,6 +208,7 @@ struct SimpleLibraryView: View {
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
                 SimpleSegments(titles: ["Albums", "Artistes", "Titres seuls"], selection: $section)
+                    .padding(.horizontal, -12)
                 switch section {
                 case 1: artistList
                 case 2: looseList
@@ -256,16 +260,17 @@ struct SimpleLibraryView: View {
                 } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Ajouter")
             }
-            .font(.system(size: 21, weight: .medium))
+            .font(.system(size: 26, weight: .regular))
             .foregroundStyle(.blue)
             .padding(.top, 6)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 6)
 
-            HStack(spacing: 10) {
-                Text("Bibliothèque").font(.system(size: 32, weight: .bold))
+            HStack(spacing: 16) {
+                Text("Bibliothèque").font(.system(size: 34, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
                 SimplePlayAll(ids: library.tracks.map(\.id))
             }
-            .padding(.top, 8)
+            .padding(.top, 14)
+            .padding(.horizontal, 4)
         }
     }
 
@@ -295,11 +300,11 @@ struct SimpleLibraryView: View {
                     ForEach(albums) { a in
                         NavigationLink { SimpleAlbumView(albumID: a.id) } label: {
                             VStack(spacing: 1) {
-                                GlowArtwork(track: a.cover)
+                                GlowArtwork(track: a.cover, glow: 14)
                                     .aspectRatio(1, contentMode: .fit)
-                                    .padding(.bottom, 7)
-                                Text(a.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                Text(a.artist).font(.subheadline).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                                    .padding(.bottom, 6)
+                                Text(a.title).font(.system(size: 20, weight: .semibold)).lineLimit(1)
+                                Text(a.artist).font(.system(size: 20)).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
                             }
                         }
                         .buttonStyle(.plain)
@@ -310,8 +315,8 @@ struct SimpleLibraryView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 14)
+                .padding(.horizontal, 4)
+                .padding(.top, 18)
             }
         }
     }
@@ -364,17 +369,18 @@ struct SimplePlayAll: View {
     @Environment(Player.self) private var player
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 10) {
             Button("Tout lire") { player.play(ids: ids, shuffled: false) }
             Button { player.play(ids: ids, shuffled: true) } label: { Image(systemName: "shuffle") }
                 .accessibilityLabel("Tout lire en aléatoire")
         }
-        .font(.caption.weight(.semibold))
+        .font(.system(size: 17, weight: .medium))
         .foregroundStyle(.blue)
         .buttonStyle(.plain)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(Color.blue.opacity(0.18)))
+        .padding(.horizontal, 14)
+        .frame(height: 32)
+        .background(Capsule().fill(Color(white: 0.1)))
+        .overlay(Capsule().strokeBorder(Color(white: 0.2), lineWidth: 1))
         .disabled(ids.isEmpty)
     }
 }
@@ -388,11 +394,18 @@ struct SimpleSegments: View {
             ForEach(titles.indices, id: \.self) { i in
                 Button { withAnimation(.easeOut(duration: 0.2)) { selection = i } } label: {
                     Text(titles[i])
-                        .font(.footnote.weight(.medium))
+                        .font(.system(size: 17))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
+                        .frame(height: 28)
                         .background {
-                            if selection == i { RoundedRectangle(cornerRadius: 7).fill(Color(white: 0.36)) }
+                            if selection == i { RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.36)) }
+                        }
+                        .overlay(alignment: .leading) {
+                            if i > 0, selection != i, selection != i - 1 {
+                                Color(white: 0.36).frame(width: 1, height: 16)
+                            }
                         }
                         .contentShape(Rectangle())
                 }
@@ -401,7 +414,7 @@ struct SimpleSegments: View {
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color(white: 0.17)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.15)))
     }
 }
 
