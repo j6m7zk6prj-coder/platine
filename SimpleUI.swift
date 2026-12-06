@@ -197,6 +197,8 @@ struct SimpleLibraryView: View {
     @Environment(Player.self) private var player
     @AppStorage("simpleSection") private var section = 0
     @AppStorage("simpleSort") private var sort = 0
+    /// Grille « Petite » (3 colonnes) ou « Grande » (2 colonnes), comme Sonora.
+    @AppStorage("simpleGridSmall") private var smallGrid = false
     @State private var searching = false
     @State private var query = ""
     @State private var importMode: SimpleImportMode?
@@ -207,23 +209,41 @@ struct SimpleLibraryView: View {
 
     private var albums: [AlbumInfo] {
         var a = library.albums.filter { !$0.tracks[0].album.isEmpty }
-        switch sort {
-        case 1: a.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        case 2: a.sort { ($0.artist.lowercased(), $0.title) < ($1.artist.lowercased(), $1.title) }
-        default: a.sort { $0.latestAdd > $1.latestAdd }
+        func played(_ x: AlbumInfo) -> Date { x.tracks.compactMap(\.lastPlayed).max() ?? .distantPast }
+        func firstAdd(_ x: AlbumInfo) -> Date { x.tracks.map(\.addedAt).min() ?? .distantPast }
+        func name(_ x: String, _ y: String) -> Bool { x.localizedStandardCompare(y) == .orderedAscending }
+        switch SimpleSort(rawValue: sort) ?? .recentlyAdded {
+        case .recentlyAdded: a.sort { $0.latestAdd > $1.latestAdd }
+        case .firstAdded: a.sort { firstAdd($0) < firstAdd($1) }
+        case .recentlyPlayed: a.sort { played($0) > played($1) }
+        case .nameAZ: a.sort { name($0.title, $1.title) }
+        case .nameZA: a.sort { name($1.title, $0.title) }
+        case .artistAZ: a.sort { $0.artist == $1.artist ? name($0.title, $1.title) : name($0.artist, $1.artist) }
+        case .artistZA: a.sort { $0.artist == $1.artist ? name($0.title, $1.title) : name($1.artist, $0.artist) }
         }
         guard !query.isEmpty else { return a }
         return a.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.artist.localizedCaseInsensitiveContains(query) }
     }
 
     private var loose: [Track] {
-        let t = library.tracks.filter { $0.album.isEmpty }.sorted { $0.addedAt > $1.addedAt }
+        var t = library.tracks.filter { $0.album.isEmpty }
+        func name(_ x: String, _ y: String) -> Bool { x.localizedStandardCompare(y) == .orderedAscending }
+        switch SimpleSort(rawValue: sort) ?? .recentlyAdded {
+        case .recentlyAdded: t.sort { $0.addedAt > $1.addedAt }
+        case .firstAdded: t.sort { $0.addedAt < $1.addedAt }
+        case .recentlyPlayed: t.sort { ($0.lastPlayed ?? .distantPast) > ($1.lastPlayed ?? .distantPast) }
+        case .nameAZ: t.sort { name($0.title, $1.title) }
+        case .nameZA: t.sort { name($1.title, $0.title) }
+        case .artistAZ: t.sort { name($0.displayArtist, $1.displayArtist) }
+        case .artistZA: t.sort { name($1.displayArtist, $0.displayArtist) }
+        }
         guard !query.isEmpty else { return t }
         return t.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.displayArtist.localizedCaseInsensitiveContains(query) }
     }
 
     private var artists: [ArtistInfo] {
-        let a = library.artists.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let zToA = SimpleSort(rawValue: sort) == .nameZA || SimpleSort(rawValue: sort) == .artistZA
+        let a = library.artists.sorted { ($0.name.localizedStandardCompare($1.name) == .orderedAscending) != zToA }
         guard !query.isEmpty else { return a }
         return a.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
@@ -276,10 +296,13 @@ struct SimpleLibraryView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 29) {
                 Menu {
+                    // Comme Sonora : la taille de la grille, puis les tris.
+                    Picker("Taille", selection: $smallGrid) {
+                        Label("Petite", systemImage: "square.grid.3x3").tag(true)
+                        Label("Grande", systemImage: "square.grid.2x2").tag(false)
+                    }
                     Picker("Trier", selection: $sort) {
-                        Text("Ajouts récents").tag(0)
-                        Text("Titre").tag(1)
-                        Text("Artiste").tag(2)
+                        ForEach(SimpleSort.allCases) { s in Text(s.label).tag(s.rawValue) }
                     }
                 } label: { Image(systemName: "arrow.up.arrow.down") }
                 .accessibilityLabel("Trier")
@@ -294,14 +317,17 @@ struct SimpleLibraryView: View {
                 Menu {
                     Button("Nouvel album", systemImage: "rectangle.stack.badge.plus") { open(.album) }
                     Button("Importer des titres", systemImage: "music.note") { open(.loose) }
-                    Button("Synchroniser les nouveaux imports", systemImage: "arrow.triangle.2.circlepath") { sync() }
+                    Button("Synchroniser les nouveaux imports", systemImage: "square.and.arrow.down") { sync() }
                     Button("Autres méthodes (Wi‑Fi)", systemImage: "info.circle") { showWifi = true }
-                    Divider()
-                    Toggle(isOn: Bindable(settings).animatedArtwork) {
-                        Label("Pochettes animées", systemImage: "play.square.stack")
-                    }
-                    Toggle(isOn: $lightMode) {
-                        Label("Mode clair", systemImage: "sun.max")
+                    Section {
+                        Menu("Réglages", systemImage: "gearshape") {
+                            Toggle(isOn: Bindable(settings).animatedArtwork) {
+                                Label("Pochettes animées", systemImage: "play.square.stack")
+                            }
+                            Toggle(isOn: $lightMode) {
+                                Label("Mode clair", systemImage: "sun.max")
+                            }
+                        }
                     }
                 } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Ajouter")
@@ -343,21 +369,23 @@ struct SimpleLibraryView: View {
                 SimpleEmpty(icon: "square.stack", title: query.isEmpty ? "Aucun album" : "Aucun résultat",
                             text: query.isEmpty ? "Touche + pour importer de la musique." : "")
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 24) {
+                let gap: CGFloat = smallGrid ? 12 : 16
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: smallGrid ? 3 : 2),
+                          spacing: smallGrid ? 18 : 24) {
                     ForEach(albums) { a in
                         NavigationLink { SimpleAlbumView(albumID: a.id) } label: {
                             VStack(spacing: 2) {
                                 GlowArtwork(track: a.cover)
                                     .aspectRatio(1, contentMode: .fit)
                                     .padding(.bottom, 5)
-                                Text(a.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                                Text(a.artist).font(.system(size: 15)).foregroundStyle(Color(white: 0.55)).lineLimit(1)
+                                Text(a.title).font(.system(size: smallGrid ? 13 : 15, weight: .semibold)).lineLimit(1)
+                                Text(a.artist).font(.system(size: smallGrid ? 13 : 15)).foregroundStyle(Color(white: 0.55)).lineLimit(1)
                             }
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            Button("Lire", systemImage: "play") { player.play(ids: a.tracks.map(\.id), shuffled: false) }
-                            Button("Aléatoire", systemImage: "shuffle") { player.play(ids: a.tracks.map(\.id), shuffled: true) }
+                            Button("Lire", systemImage: "play") { SimpleSource.set(a.title); player.play(ids: a.tracks.map(\.id), shuffled: false) }
+                            Button("Aléatoire", systemImage: "shuffle") { SimpleSource.set(a.title); player.play(ids: a.tracks.map(\.id), shuffled: true) }
                             Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(a.tracks.map(\.id)) }
                         }
                     }
@@ -410,6 +438,31 @@ struct SimpleLibraryView: View {
 
 enum SimpleImportMode { case album, loose }
 
+/// Les tris du menu ⇅, dans l'ordre de Sonora.
+enum SimpleSort: Int, CaseIterable, Identifiable {
+    case recentlyAdded, firstAdded, recentlyPlayed, nameAZ, nameZA, artistAZ, artistZA
+    var id: Int { rawValue }
+    var label: String {
+        switch self {
+        case .recentlyAdded: return "Ajouts récents"
+        case .firstAdded: return "Premiers ajouts"
+        case .recentlyPlayed: return "Écoutés récemment"
+        case .nameAZ: return "Nom A-Z"
+        case .nameZA: return "Nom Z-A"
+        case .artistAZ: return "Artiste A-Z"
+        case .artistZA: return "Artiste Z-A"
+        }
+    }
+}
+
+/// D'où vient la lecture (« Bibliothèque », le nom de l'album, de l'artiste ou de la playlist) :
+/// Sonora l'affiche en haut du lecteur.
+enum SimpleSource {
+    static let key = "simpleSource"
+    static let library = "Bibliothèque"
+    static func set(_ name: String) { UserDefaults.standard.set(name, forKey: key) }
+}
+
 /// « Tout lire ⤨ » : touche le texte pour tout lire, le symbole pour l'aléatoire.
 struct SimplePlayAll: View {
     let ids: [UUID]
@@ -417,8 +470,8 @@ struct SimplePlayAll: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Button("Tout lire") { player.play(ids: ids, shuffled: false) }
-            Button { player.play(ids: ids, shuffled: true) } label: { Image(systemName: "shuffle") }
+            Button("Tout lire") { SimpleSource.set(SimpleSource.library); player.play(ids: ids, shuffled: false) }
+            Button { SimpleSource.set(SimpleSource.library); player.play(ids: ids, shuffled: true) } label: { Image(systemName: "shuffle") }
                 .accessibilityLabel("Tout lire en aléatoire")
         }
         .font(.system(size: 12, weight: .semibold))
@@ -545,6 +598,7 @@ struct SimpleTrackRow: View {
     /// Numéro de piste (page album) ; sinon la pochette.
     let number: Int?
     let queue: [UUID]
+    var source = SimpleSource.library
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
 
@@ -596,7 +650,7 @@ struct SimpleTrackRow: View {
             SimpleStyle.line.frame(height: 0.5).padding(.leading, number == nil ? 58 : 0)
         }
         .contentShape(Rectangle())
-        .onTapGesture { player.play(ids: queue, startAt: track.id) }
+        .onTapGesture { SimpleSource.set(source); player.play(ids: queue, startAt: track.id) }
         .sheet(isPresented: $editArt) { ArtworkEditor(trackID: track.id) }
     }
 }
@@ -651,10 +705,10 @@ struct SimpleAlbumView: View {
                             Text(a.artist).font(.title3).foregroundStyle(SimpleStyle.secondary)
                         }
                         .buttonStyle(.plain)
-                        SimplePlayButtons(ids: a.tracks.map(\.id)).padding(.top, 22)
+                        SimplePlayButtons(ids: a.tracks.map(\.id), source: a.title).padding(.top, 22)
                         LazyVStack(spacing: 0) {
                             ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
-                                SimpleTrackRow(track: t, number: i + 1, queue: a.tracks.map(\.id))
+                                SimpleTrackRow(track: t, number: i + 1, queue: a.tracks.map(\.id), source: a.title)
                             }
                         }
                         .padding(.top, 14)
@@ -692,12 +746,13 @@ struct SimpleAlbumView: View {
 
 struct SimplePlayButtons: View {
     let ids: [UUID]
+    var source = SimpleSource.library
     @Environment(Player.self) private var player
 
     var body: some View {
         HStack(spacing: 12) {
-            button("Lire", "play.fill") { player.play(ids: ids, shuffled: false) }
-            button("Aléatoire", "shuffle") { player.play(ids: ids, shuffled: true) }
+            button("Lire", "play.fill") { SimpleSource.set(source); player.play(ids: ids, shuffled: false) }
+            button("Aléatoire", "shuffle") { SimpleSource.set(source); player.play(ids: ids, shuffled: true) }
         }
         .padding(.horizontal, 8)
         .disabled(ids.isEmpty)
@@ -729,7 +784,7 @@ struct SimpleArtistView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(a.name).font(.system(size: 32, weight: .bold))
-                        SimplePlayButtons(ids: a.tracks.map(\.id))
+                        SimplePlayButtons(ids: a.tracks.map(\.id), source: a.name)
                         if !a.albums.isEmpty {
                             Text("Albums").font(.title3.bold()).padding(.top, 6)
                             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 18) {
@@ -751,7 +806,7 @@ struct SimpleArtistView: View {
                         }
                         Text("Titres").font(.title3.bold()).padding(.top, 6)
                         LazyVStack(spacing: 0) {
-                            ForEach(a.tracks) { t in SimpleTrackRow(track: t, number: nil, queue: a.tracks.map(\.id)) }
+                            ForEach(a.tracks) { t in SimpleTrackRow(track: t, number: nil, queue: a.tracks.map(\.id), source: a.name) }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -918,13 +973,13 @@ struct SimplePlaylistView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(p.name).font(.system(size: 32, weight: .bold))
-                        SimplePlayButtons(ids: tracks.map(\.id))
+                        SimplePlayButtons(ids: tracks.map(\.id), source: p.name)
                         if tracks.isEmpty {
                             SimpleEmpty(icon: "music.note", title: "Playlist vide",
                                         text: "Ajoute des titres avec le bouton ⋯ d’un titre.")
                         }
                         LazyVStack(spacing: 0) {
-                            ForEach(tracks) { t in SimpleTrackRow(track: t, number: nil, queue: tracks.map(\.id)) }
+                            ForEach(tracks) { t in SimpleTrackRow(track: t, number: nil, queue: tracks.map(\.id), source: p.name) }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -949,12 +1004,14 @@ struct SimplePlayerSheet: View {
     @State private var showQueue = false
     @State private var showLyrics = false
     @State private var volume = VolumeModel()
+    @AppStorage(SimpleSource.key) private var source = SimpleSource.library
 
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
         VStack(spacing: 0) {
             Capsule().fill(SimpleStyle.grabber).frame(width: 40, height: 5).frame(height: 24)
-            Text(t?.album.isEmpty == false ? t!.album : (t?.displayArtist ?? ""))
+            // Comme Sonora : d'où vient la lecture (Bibliothèque, album, artiste, playlist).
+            Text(source.isEmpty ? SimpleSource.library : source)
                 .font(.system(size: 17, weight: .medium))
                 .lineLimit(1)
                 .padding(.horizontal, 40)
@@ -971,9 +1028,6 @@ struct SimplePlayerSheet: View {
                     .clipped()
                     .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
                     .padding(.horizontal, 45)
-                    // Comme le lecteur classique : la pochette se rétracte en pause.
-                    .scaleEffect(player.isPlaying ? 1 : 0.86)
-                    .animation(.spring(response: 0.45, dampingFraction: 0.72), value: player.isPlaying)
                     .padding(.top, 6)
                 Text(t?.title ?? "").font(.system(size: 22, weight: .bold)).lineLimit(1)
                     .frame(height: 30)
@@ -1021,7 +1075,7 @@ struct SimplePlayerSheet: View {
             .padding(.top, 15)
             SimpleVolume(model: volume).padding(.top, 21)
             HStack(spacing: 44) {
-                RoutePicker().frame(width: 24, height: 24).frame(height: 44)
+                RoutePicker(tint: .systemBlue).frame(width: 24, height: 24).frame(height: 44)
                 SimpleSpeedMenu()
                 Button {
                     withAnimation(.easeInOut(duration: 0.25)) { showLyrics.toggle(); if showLyrics { showQueue = false } }

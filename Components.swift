@@ -553,9 +553,12 @@ struct SystemVolumeSlider: UIViewRepresentable {
 }
 
 struct RoutePicker: UIViewRepresentable {
+    /// Couleur fixe de l'icône (Sonora : toujours bleue). Sinon gris clair.
+    var tint: UIColor? = nil
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
-        view.tintColor = UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 0, alpha: 0.5) : UIColor(white: 1, alpha: 0.75) }
+        view.tintColor = tint ?? UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 0, alpha: 0.5) : UIColor(white: 1, alpha: 0.75) }
         view.activeTintColor = .systemBlue
         view.prioritizesVideoDevices = false
         return view
