@@ -13,10 +13,9 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var ui = ui
-        tabs(selection: $ui.selectedTab)
-        .overlay(alignment: .top) { Banner() }
-        .modifier(PlayerPresenter(isPresented: $ui.showPlayer, namespace: playerZoom, sourceID: "miniPlayer-\(ui.selectedTab)"))
-        .environment(\.playerZoomNamespace, playerZoom)
+        // Refonte : un lecteur simple (Bibliothèque, Playlists, lecteur classique), sans Liquid Glass.
+        // Le reste de l'app reviendra fonctionnalité par fonctionnalité.
+        SimpleRoot()
         .sheet(item: $ui.editing) { target in
             ArtworkEditor(trackID: target.id)
         }

@@ -1,0 +1,1049 @@
+import AVFoundation
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - Platine simple : fond noir, accent bleu, sans Liquid Glass.
+//
+// Deux onglets (Bibliothèque, Playlists), un mini-lecteur classique posé sur la barre d'onglets
+// et un lecteur plein écran en feuille. Le reste de l'app reviendra fonctionnalité par fonctionnalité.
+
+enum SimpleStyle {
+    static let bar = Color(white: 0.11)
+    static let card = Color(white: 0.17)
+    static let line = Color.white.opacity(0.12)
+    static let secondary = Color.white.opacity(0.55)
+}
+
+struct SimpleRoot: View {
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+    @State private var tab = 0
+    @State private var showPlayer = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                NavigationStack { SimpleLibraryView() }
+                    .opacity(tab == 0 ? 1 : 0)
+                    .allowsHitTesting(tab == 0)
+                NavigationStack { SimplePlaylistsView() }
+                    .opacity(tab == 1 ? 1 : 0)
+                    .allowsHitTesting(tab == 1)
+            }
+            .overlay(alignment: .bottom) { SimpleToast().padding(.bottom, 10) }
+            if player.currentID != nil {
+                SimpleMiniPlayer { showPlayer = true }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            SimpleTabBar(tab: $tab)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .animation(.easeOut(duration: 0.25), value: player.currentID == nil)
+        .sheet(isPresented: $showPlayer) {
+            SimplePlayerSheet()
+                .presentationDragIndicator(.hidden)
+                .presentationBackground(Color(white: 0.1))
+                .presentationCornerRadius(14)
+        }
+        .tint(.blue)
+        .preferredColorScheme(.dark)
+    }
+}
+
+// MARK: Barre d'onglets et mini-lecteur
+
+struct SimpleTabBar: View {
+    @Binding var tab: Int
+
+    var body: some View {
+        HStack {
+            item(0, "Bibliothèque", "folder.fill")
+            item(1, "Playlists", "music.note")
+        }
+        .padding(.top, 7)
+        .background(SimpleStyle.bar.ignoresSafeArea(edges: .bottom))
+    }
+
+    private func item(_ i: Int, _ title: String, _ icon: String) -> some View {
+        Button { tab = i } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 21))
+                Text(title).font(.system(size: 10, weight: .medium))
+            }
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(tab == i ? Color.blue : Color.gray)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(tab == i ? AccessibilityTraits.isSelected : AccessibilityTraits())
+    }
+}
+
+struct SimpleMiniPlayer: View {
+    var open: () -> Void
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        let t = player.currentID.flatMap { library.track($0) }
+        HStack(spacing: 12) {
+            ArtworkView(track: t, animated: false, small: true, cornerRadius: 4, bordered: false)
+                .frame(width: 40, height: 40)
+            Text(t?.title ?? "")
+                .font(.body.weight(.medium))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { player.previous() } label: { Image(systemName: "backward.fill") }
+                .accessibilityLabel("Précédent")
+            Button { player.togglePlay() } label: {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .frame(width: 26)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .accessibilityLabel(player.isPlaying ? "Pause" : "Lecture")
+            Button { player.next() } label: { Image(systemName: "forward.fill") }
+                .accessibilityLabel("Suivant")
+        }
+        .font(.system(size: 20))
+        .foregroundStyle(.white)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 14)
+        .frame(height: 58)
+        .background(SimpleStyle.bar)
+        .overlay(alignment: .bottom) { SimpleStyle.line.frame(height: 0.5) }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+    }
+}
+
+/// Petit message en bas (« 1 titre importé »), qui disparaît tout seul.
+struct SimpleToast: View {
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        Group {
+            if let m = library.message {
+                Label(m, systemImage: "checkmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(SimpleStyle.card))
+                    .overlay(Capsule().strokeBorder(SimpleStyle.line))
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .task(id: m) {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        withAnimation { if library.message == m { library.message = nil } }
+                    }
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: library.message)
+    }
+}
+
+// MARK: Bibliothèque
+
+struct SimpleLibraryView: View {
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+    @AppStorage("simpleSection") private var section = 0
+    @AppStorage("simpleSort") private var sort = 0
+    @State private var searching = false
+    @State private var query = ""
+    @State private var importMode: SimpleImportMode?
+    @State private var pickFiles = false
+    @State private var picked: [URL] = []
+    @State private var showReview = false
+    @State private var showWifi = false
+
+    private var albums: [AlbumInfo] {
+        var a = library.albums.filter { !$0.tracks[0].album.isEmpty }
+        switch sort {
+        case 1: a.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case 2: a.sort { ($0.artist.lowercased(), $0.title) < ($1.artist.lowercased(), $1.title) }
+        default: a.sort { $0.latestAdd > $1.latestAdd }
+        }
+        guard !query.isEmpty else { return a }
+        return a.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.artist.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var loose: [Track] {
+        let t = library.tracks.filter { $0.album.isEmpty }.sorted { $0.addedAt > $1.addedAt }
+        guard !query.isEmpty else { return t }
+        return t.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.displayArtist.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var artists: [ArtistInfo] {
+        let a = library.artists.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        guard !query.isEmpty else { return a }
+        return a.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                if searching {
+                    SimpleSearchField(text: $query)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                SimpleSegments(titles: ["Albums", "Artistes", "Titres seuls"], selection: $section)
+                switch section {
+                case 1: artistList
+                case 2: looseList
+                default: albumGrid
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 20)
+            .animation(.easeOut(duration: 0.2), value: searching)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .background(Color.black)
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showWifi) { WifiTransferView() }
+        .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result, !urls.isEmpty {
+                picked = urls
+                showReview = true
+            }
+        }
+        .sheet(isPresented: $showReview) {
+            SimpleImportReview(urls: picked, mode: importMode ?? .loose)
+                .presentationBackground(Color(white: 0.1))
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 22) {
+                Menu {
+                    Picker("Trier", selection: $sort) {
+                        Text("Ajouts récents").tag(0)
+                        Text("Titre").tag(1)
+                        Text("Artiste").tag(2)
+                    }
+                } label: { Image(systemName: "arrow.up.arrow.down") }
+                .accessibilityLabel("Trier")
+                Spacer()
+                Button {
+                    searching.toggle()
+                    if !searching { query = "" }
+                } label: { Image(systemName: "magnifyingglass") }
+                .accessibilityLabel("Rechercher")
+                Menu {
+                    Button("Nouvel album", systemImage: "rectangle.stack.badge.plus") { open(.album) }
+                    Button("Importer des titres", systemImage: "music.note") { open(.loose) }
+                    Button("Synchroniser les nouveaux imports", systemImage: "arrow.triangle.2.circlepath") { sync() }
+                    Button("Autres méthodes (Wi‑Fi)", systemImage: "info.circle") { showWifi = true }
+                } label: { Image(systemName: "plus") }
+                .accessibilityLabel("Ajouter")
+            }
+            .font(.system(size: 21, weight: .medium))
+            .foregroundStyle(.blue)
+            .padding(.top, 6)
+            .padding(.horizontal, 4)
+
+            HStack(spacing: 10) {
+                Text("Bibliothèque").font(.system(size: 32, weight: .bold))
+                SimplePlayAll(ids: library.tracks.map(\.id))
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private func open(_ mode: SimpleImportMode) {
+        importMode = mode
+        // On attend que le menu soit refermé, sinon iOS n'ouvre pas Fichiers.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            pickFiles = true
+        }
+    }
+
+    private func sync() {
+        Task {
+            let found = await library.scanInbox()
+            library.message = found.isEmpty ? "Aucun nouveau fichier" : (found.count == 1 ? "1 titre importé" : "\(found.count) titres importés")
+        }
+    }
+
+    private var albumGrid: some View {
+        Group {
+            if albums.isEmpty {
+                SimpleEmpty(icon: "square.stack", title: query.isEmpty ? "Aucun album" : "Aucun résultat",
+                            text: query.isEmpty ? "Touche + pour importer de la musique." : "")
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 18) {
+                    ForEach(albums) { a in
+                        NavigationLink { SimpleAlbumView(albumID: a.id) } label: {
+                            VStack(spacing: 3) {
+                                ArtworkView(track: a.cover, animated: false, cornerRadius: 4, bordered: false)
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .padding(.bottom, 5)
+                                Text(a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                Text(a.artist).font(.subheadline).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Lire", systemImage: "play") { player.play(ids: a.tracks.map(\.id), shuffled: false) }
+                            Button("Aléatoire", systemImage: "shuffle") { player.play(ids: a.tracks.map(\.id), shuffled: true) }
+                            Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(a.tracks.map(\.id)) }
+                        }
+                    }
+                }
+                .padding(.top, 6)
+            }
+        }
+    }
+
+    private var artistList: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(artists) { a in
+                NavigationLink { SimpleArtistView(artistID: a.id) } label: {
+                    HStack(spacing: 12) {
+                        ArtworkView(track: a.albums.first?.cover ?? a.tracks.first, animated: false, small: true,
+                                    cornerRadius: 22, bordered: false)
+                            .frame(width: 44, height: 44)
+                        Text(a.name).font(.body)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SimpleStyle.secondary)
+                    }
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    private var looseList: some View {
+        Group {
+            if loose.isEmpty {
+                SimpleEmpty(icon: "music.note", title: "Aucun titre seul",
+                            text: "Ajoute ici les sons qui ne font pas partie d’un album, comme des inédits ou des singles.")
+            } else {
+                LazyVStack(spacing: 0) {
+                    ForEach(loose) { t in
+                        SimpleTrackRow(track: t, number: nil, queue: loose.map(\.id))
+                    }
+                }
+                .padding(.top, 6)
+            }
+        }
+    }
+}
+
+enum SimpleImportMode { case album, loose }
+
+/// « Tout lire ⤨ » : touche le texte pour tout lire, le symbole pour l'aléatoire.
+struct SimplePlayAll: View {
+    let ids: [UUID]
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button("Tout lire") { player.play(ids: ids, shuffled: false) }
+            Button { player.play(ids: ids, shuffled: true) } label: { Image(systemName: "shuffle") }
+                .accessibilityLabel("Tout lire en aléatoire")
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.blue)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Color.blue.opacity(0.18)))
+        .disabled(ids.isEmpty)
+    }
+}
+
+struct SimpleSegments: View {
+    let titles: [String]
+    @Binding var selection: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(titles.indices, id: \.self) { i in
+                Button { withAnimation(.easeOut(duration: 0.2)) { selection = i } } label: {
+                    Text(titles[i])
+                        .font(.footnote.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background {
+                            if selection == i { RoundedRectangle(cornerRadius: 7).fill(Color(white: 0.36)) }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == i ? AccessibilityTraits.isSelected : AccessibilityTraits())
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color(white: 0.17)))
+    }
+}
+
+struct SimpleSearchField: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(SimpleStyle.secondary)
+            TextField("Rechercher", text: $text)
+                .focused($focused)
+                .submitLabel(.search)
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(SimpleStyle.secondary) }
+                    .accessibilityLabel("Effacer")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 38)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.17)))
+        .onAppear { focused = true }
+    }
+}
+
+struct SimpleEmpty: View {
+    let icon: String
+    let title: String
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 30)).foregroundStyle(.blue)
+            Text(title).font(.title2.bold())
+            if !text.isEmpty {
+                Text(text).font(.subheadline).foregroundStyle(SimpleStyle.secondary).multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 30)
+        .padding(.top, 150)
+    }
+}
+
+// MARK: Lignes de titres
+
+struct SimpleTrackRow: View {
+    let track: Track
+    /// Numéro de piste (page album) ; sinon la pochette.
+    let number: Int?
+    let queue: [UUID]
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        let current = player.currentID == track.id
+        HStack(spacing: 12) {
+            if let number {
+                Group {
+                    if current {
+                        Image(systemName: "waveform").symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
+                    } else {
+                        Text("\(number)")
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(current ? Color.blue : SimpleStyle.secondary)
+                .frame(width: 24)
+            } else {
+                ArtworkView(track: track, animated: false, small: true, cornerRadius: 3, bordered: false)
+                    .frame(width: 44, height: 44)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.title).font(.body).foregroundStyle(current ? Color.blue : .white).lineLimit(1)
+                if number == nil {
+                    Text(track.displayArtist).font(.footnote).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(formatTime(track.duration)).font(.footnote).foregroundStyle(SimpleStyle.secondary).monospacedDigit()
+            Menu {
+                Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track.id]) }
+                Button("Lire plus tard", systemImage: "text.line.last.and.arrowtriangle.forward") { player.playLater([track.id]) }
+                Menu("Ajouter à une playlist", systemImage: "text.badge.plus") {
+                    Button("Nouvelle playlist", systemImage: "plus") {
+                        _ = library.createPlaylist(name: track.title, trackIDs: [track.id])
+                        library.message = "Playlist créée"
+                    }
+                    ForEach(library.playlists) { p in
+                        Button(p.name) {
+                            library.add([track.id], toPlaylist: p.id)
+                            library.message = "Ajouté à « \(p.name) »"
+                        }
+                    }
+                }
+                Divider()
+                Button("Supprimer de la bibliothèque", systemImage: "trash", role: .destructive) {
+                    library.remove([track.id])
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Options")
+        }
+        .padding(.vertical, number == nil ? 6 : 10)
+        .overlay(alignment: .bottom) {
+            SimpleStyle.line.frame(height: 0.5).padding(.leading, number == nil ? 56 : 36)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { player.play(ids: queue, startAt: track.id) }
+    }
+}
+
+// MARK: Album, artiste
+
+/// En-tête des pages poussées : retour à gauche (le geste de glisser marche aussi).
+struct SimpleBackHeader: View {
+    var title = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        HStack {
+            Button { dismiss() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold))
+                    Text("Retour")
+                }
+            }
+            .foregroundStyle(.blue)
+            Spacer()
+            Text(title).font(.headline).lineLimit(1)
+            Spacer()
+            Color.clear.frame(width: 70, height: 1)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+    }
+}
+
+struct SimpleAlbumView: View {
+    let albumID: String
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        Group {
+            if let a = library.album(albumID) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ArtworkView(track: a.cover, animated: false, cornerRadius: 6, bordered: false)
+                            .frame(width: 250, height: 250)
+                            .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
+                            .padding(.top, 8)
+                        Text(a.title).font(.title2.bold()).multilineTextAlignment(.center).padding(.top, 16)
+                        NavigationLink { SimpleArtistView(artistID: a.tracks[0].displayArtist.lowercased()) } label: {
+                            Text(a.artist).font(.title3).foregroundStyle(.blue)
+                        }
+                        .buttonStyle(.plain)
+                        if a.year > 0 {
+                            Text(verbatim: "\(a.year)").font(.footnote).foregroundStyle(SimpleStyle.secondary).padding(.top, 2)
+                        }
+                        SimplePlayButtons(ids: a.tracks.map(\.id)).padding(.top, 16)
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
+                                SimpleTrackRow(track: t, number: t.trackNumber > 0 ? t.trackNumber : i + 1, queue: a.tracks.map(\.id))
+                            }
+                        }
+                        .padding(.top, 14)
+                        Text("\(songCount(a.tracks.count)), \(formatDuration(a.duration))")
+                            .font(.footnote)
+                            .foregroundStyle(SimpleStyle.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 14)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                }
+            } else {
+                SimpleEmpty(icon: "square.stack", title: "Album introuvable", text: "")
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(Color.black) }
+        .background(Color.black)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+struct SimplePlayButtons: View {
+    let ids: [UUID]
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        HStack(spacing: 12) {
+            button("Lire", "play.fill") { player.play(ids: ids, shuffled: false) }
+            button("Aléatoire", "shuffle") { player.play(ids: ids, shuffled: true) }
+        }
+        .disabled(ids.isEmpty)
+    }
+
+    private func button(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.blue)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(RoundedRectangle(cornerRadius: 10).fill(SimpleStyle.card))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SimpleArtistView: View {
+    let artistID: String
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        Group {
+            if let a = library.artist(artistID) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(a.name).font(.system(size: 32, weight: .bold))
+                        SimplePlayButtons(ids: a.tracks.map(\.id))
+                        if !a.albums.isEmpty {
+                            Text("Albums").font(.title3.bold()).padding(.top, 6)
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 18) {
+                                ForEach(a.albums) { al in
+                                    NavigationLink { SimpleAlbumView(albumID: al.id) } label: {
+                                        VStack(spacing: 3) {
+                                            ArtworkView(track: al.cover, animated: false, cornerRadius: 4, bordered: false)
+                                                .aspectRatio(1, contentMode: .fit)
+                                                .padding(.bottom, 5)
+                                            Text(al.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                            if al.year > 0 {
+                                                Text(verbatim: "\(al.year)").font(.subheadline).foregroundStyle(SimpleStyle.secondary)
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        Text("Titres").font(.title3.bold()).padding(.top, 6)
+                        LazyVStack(spacing: 0) {
+                            ForEach(a.tracks) { t in SimpleTrackRow(track: t, number: nil, queue: a.tracks.map(\.id)) }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                }
+            } else {
+                SimpleEmpty(icon: "music.mic", title: "Artiste introuvable", text: "")
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(Color.black) }
+        .background(Color.black)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+// MARK: Import
+
+/// Les fichiers choisis, à vérifier avant d'enregistrer (et le nom de l'album, pour un nouvel album).
+struct SimpleImportReview: View {
+    let urls: [URL]
+    let mode: SimpleImportMode
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @State private var albumTitle = ""
+    @State private var albumArtist = ""
+    @State private var saving = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("Annuler") { dismiss() }
+                Spacer()
+                Text(urls.count == 1 ? "1 fichier choisi" : "\(urls.count) fichiers choisis").font(.headline)
+                Spacer()
+                Button("Enregistrer") { save() }.fontWeight(.semibold).disabled(saving)
+            }
+            .foregroundStyle(.blue)
+            .padding(16)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if mode == .album {
+                        VStack(spacing: 0) {
+                            TextField("Titre de l’album", text: $albumTitle).padding(12)
+                            SimpleStyle.line.frame(height: 0.5)
+                            TextField("Artiste", text: $albumArtist).padding(12)
+                        }
+                        .background(RoundedRectangle(cornerRadius: 10).fill(SimpleStyle.card))
+                        .padding(.bottom, 18)
+                    }
+                    Label("Titres à ajouter", systemImage: "plus.circle.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.green)
+                        .padding(.bottom, 8)
+                    ForEach(Array(urls.enumerated()), id: \.offset) { i, u in
+                        HStack(spacing: 12) {
+                            Image(systemName: "music.note")
+                                .frame(width: 40, height: 40)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(SimpleStyle.card))
+                            Text(u.deletingPathExtension().lastPathComponent).lineLimit(1)
+                            Spacer()
+                            Text("\(i + 1)").foregroundStyle(SimpleStyle.secondary)
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func save() {
+        saving = true
+        let title = albumTitle.trimmingCharacters(in: .whitespaces)
+        let artist = albumArtist.trimmingCharacters(in: .whitespaces)
+        Task {
+            let before = Set(library.tracks.map(\.id))
+            await library.importFiles(urls)
+            let added = library.tracks.filter { !before.contains($0.id) }
+            if mode == .album, !title.isEmpty {
+                for t in added {
+                    library.fillInfo(t.id, album: title, year: nil, trackNumber: nil, artist: artist.isEmpty ? nil : artist)
+                }
+            }
+            library.message = added.count == 1 ? "1 titre importé" : "\(added.count) titres importés"
+            dismiss()
+        }
+    }
+}
+
+// MARK: Playlists
+
+struct SimplePlaylistsView: View {
+    @Environment(Library.self) private var library
+    @State private var naming = false
+    @State private var name = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Spacer()
+                    Button { name = ""; naming = true } label: { Image(systemName: "plus") }
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(.blue)
+                        .accessibilityLabel("Nouvelle playlist")
+                }
+                .padding(.top, 6)
+                Text("Playlists").font(.system(size: 32, weight: .bold)).padding(.top, 8)
+                if library.playlists.isEmpty {
+                    SimpleEmpty(icon: "music.note.list", title: "Aucune playlist",
+                                text: "Une fois ta musique ajoutée, crée une playlist avec le bouton +.")
+                } else {
+                    LazyVStack(spacing: 0) {
+                        ForEach(library.playlists) { p in
+                            NavigationLink { SimplePlaylistView(playlistID: p.id) } label: {
+                                HStack(spacing: 12) {
+                                    ArtworkView(track: p.trackIDs.first.flatMap { library.track($0) }, animated: false,
+                                                small: true, cornerRadius: 4, bordered: false)
+                                        .frame(width: 56, height: 56)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.name).font(.body)
+                                        Text(songCount(p.trackIDs.count)).font(.footnote).foregroundStyle(SimpleStyle.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SimpleStyle.secondary)
+                                }
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Supprimer", systemImage: "trash", role: .destructive) { library.deletePlaylist(p.id) }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 20)
+        }
+        .background(Color.black)
+        .toolbar(.hidden, for: .navigationBar)
+        .alert("Nouvelle playlist", isPresented: $naming) {
+            TextField("Nom", text: $name)
+            Button("Créer") {
+                let n = name.trimmingCharacters(in: .whitespaces)
+                if !n.isEmpty { _ = library.createPlaylist(name: n) }
+            }
+            Button("Annuler", role: .cancel) {}
+        }
+    }
+}
+
+struct SimplePlaylistView: View {
+    let playlistID: UUID
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        Group {
+            if let p = library.playlist(playlistID) {
+                let tracks = p.trackIDs.compactMap { library.track($0) }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(p.name).font(.system(size: 32, weight: .bold))
+                        SimplePlayButtons(ids: tracks.map(\.id))
+                        if tracks.isEmpty {
+                            SimpleEmpty(icon: "music.note", title: "Playlist vide",
+                                        text: "Ajoute des titres avec le bouton ⋯ d’un titre.")
+                        }
+                        LazyVStack(spacing: 0) {
+                            ForEach(tracks) { t in SimpleTrackRow(track: t, number: nil, queue: tracks.map(\.id)) }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                }
+            } else {
+                SimpleEmpty(icon: "music.note.list", title: "Playlist introuvable", text: "")
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { SimpleBackHeader().background(Color.black) }
+        .background(Color.black)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+// MARK: Lecteur plein écran
+
+struct SimplePlayerSheet: View {
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    @State private var showQueue = false
+    @State private var volume = VolumeModel()
+
+    var body: some View {
+        let t = player.currentID.flatMap { library.track($0) }
+        VStack(spacing: 0) {
+            Capsule().fill(Color.white.opacity(0.3)).frame(width: 38, height: 5).padding(.top, 8)
+            Text(t?.album.isEmpty == false ? t!.album : (t?.displayArtist ?? ""))
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .padding(.top, 14)
+                .padding(.horizontal, 40)
+            if showQueue {
+                SimpleQueue(close: { withAnimation(.easeInOut(duration: 0.25)) { showQueue = false } })
+                    .transition(.opacity)
+            } else {
+                Spacer(minLength: 12)
+                ArtworkView(track: t, animated: false, cornerRadius: 6, bordered: false)
+                    .aspectRatio(1, contentMode: .fit)
+                    .padding(.horizontal, 36)
+                    // Comme le lecteur classique : la pochette se rétracte en pause.
+                    .scaleEffect(player.isPlaying ? 1 : 0.84)
+                    .shadow(color: .black.opacity(player.isPlaying ? 0.5 : 0.25), radius: player.isPlaying ? 20 : 8, y: 10)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.72), value: player.isPlaying)
+                VStack(spacing: 4) {
+                    Text(t?.title ?? "").font(.title3.bold()).lineLimit(1)
+                    Text(t?.displayArtist ?? "").font(.body).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                }
+                .padding(.top, 22)
+                .padding(.horizontal, 24)
+                .transition(.opacity)
+                Spacer(minLength: 12)
+            }
+            SimpleScrubber().padding(.horizontal, 26)
+            HStack {
+                Button { player.setShuffle(!player.shuffle) } label: {
+                    Image(systemName: "shuffle").font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(player.shuffle ? Color.blue : SimpleStyle.secondary)
+                }
+                .accessibilityLabel("Aléatoire")
+                Spacer()
+                Button { player.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 30)) }
+                    .accessibilityLabel("Précédent")
+                Spacer()
+                Button { player.togglePlay() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 42))
+                        .frame(width: 56, height: 56)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .accessibilityLabel(player.isPlaying ? "Pause" : "Lecture")
+                Spacer()
+                Button { player.next() } label: { Image(systemName: "forward.fill").font(.system(size: 30)) }
+                    .accessibilityLabel("Suivant")
+                Spacer()
+                Button { player.cycleRepeat() } label: {
+                    Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(player.repeatMode == .off ? SimpleStyle.secondary : Color.blue)
+                }
+                .accessibilityLabel("Répéter")
+            }
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+            .padding(.horizontal, 30)
+            .padding(.top, 14)
+            SimpleVolume(model: volume).padding(.horizontal, 26).padding(.top, 18)
+            HStack {
+                Spacer()
+                RoutePicker().frame(width: 40, height: 40)
+                Spacer()
+                Button { withAnimation(.easeInOut(duration: 0.25)) { showQueue.toggle() } } label: {
+                    Image(systemName: "list.bullet").font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(showQueue ? Color.blue : SimpleStyle.secondary)
+                        .frame(width: 40, height: 40)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("À suivre")
+                Spacer()
+            }
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+        }
+        .background { HiddenVolumeView(model: volume).frame(width: 1, height: 1).opacity(0.01).allowsHitTesting(false) }
+        .foregroundStyle(.white)
+        .onChange(of: player.currentID) { _, id in if id == nil { dismiss() } }
+    }
+}
+
+/// « En lecture » puis « À suivre », comme le lecteur classique.
+struct SimpleQueue: View {
+    var close: () -> Void
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        let t = player.currentID.flatMap { library.track($0) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("En lecture").font(.headline).padding(.top, 14)
+                if let t {
+                    HStack(spacing: 12) {
+                        ArtworkView(track: t, animated: false, small: true, cornerRadius: 3, bordered: false).frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(t.title).lineLimit(1)
+                            Text(t.displayArtist).font(.footnote).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                        }
+                    }
+                }
+                HStack {
+                    Text(t.map { $0.album.isEmpty ? "À suivre :" : "À suivre de \($0.album) :" } ?? "À suivre :")
+                        .font(.headline)
+                        .lineLimit(1)
+                    Spacer()
+                    Button { player.cycleRepeat() } label: {
+                        Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                            .foregroundStyle(player.repeatMode == .off ? SimpleStyle.secondary : Color.blue)
+                    }
+                    Button { player.setShuffle(!player.shuffle) } label: {
+                        Image(systemName: "shuffle").foregroundStyle(player.shuffle ? Color.blue : SimpleStyle.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 14)
+                ForEach(player.upNext + player.upcomingInQueue.map { player.queue[$0] }, id: \.self) { id in
+                    if let n = library.track(id) {
+                        HStack(spacing: 12) {
+                            ArtworkView(track: n, animated: false, small: true, cornerRadius: 3, bordered: false).frame(width: 44, height: 44)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(n.title).lineLimit(1)
+                                Text(n.displayArtist).font(.footnote).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if let i = player.queue.firstIndex(of: id) { player.jump(toQueueIndex: i) }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 22)
+        }
+        .overlay(alignment: .topLeading) {
+            Button(action: close) { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)) }
+                .buttonStyle(.plain)
+                .padding(.leading, 22)
+                .padding(.top, -30)
+                .accessibilityLabel("Fermer la file")
+        }
+    }
+}
+
+/// Barre de progression avec un rond blanc, et les temps dessous.
+struct SimpleScrubber: View {
+    @Environment(Player.self) private var player
+    @State private var dragValue: Double?
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying || dragValue != nil)) { _ in
+            let dur = max(player.duration, 1)
+            let value = dragValue ?? min(player.liveTime, dur)
+            VStack(spacing: 6) {
+                GeometryReader { g in
+                    let x = g.size.width * value / dur
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.25)).frame(height: 4)
+                        Capsule().fill(Color.white.opacity(0.85)).frame(width: max(0, x), height: 4)
+                        Circle().fill(.white).frame(width: dragValue != nil ? 22 : 14, height: dragValue != nil ? 22 : 14)
+                            .offset(x: x - (dragValue != nil ? 11 : 7))
+                            .animation(.easeOut(duration: 0.15), value: dragValue != nil)
+                    }
+                    .frame(height: 24)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { v in dragValue = min(dur, max(0, Double(v.location.x / g.size.width) * dur)) }
+                        .onEnded { _ in
+                            if let d = dragValue { player.seek(to: d) }
+                            dragValue = nil
+                        })
+                }
+                .frame(height: 24)
+                HStack {
+                    Text(formatTime(value))
+                    Spacer()
+                    Text("-" + formatTime(max(0, dur - value)))
+                }
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(SimpleStyle.secondary)
+            }
+        }
+    }
+}
+
+struct SimpleVolume: View {
+    let model: VolumeModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "speaker.fill").font(.footnote)
+            GeometryReader { g in
+                let x = g.size.width * CGFloat(model.volume)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.25)).frame(height: 4)
+                    Capsule().fill(Color.white.opacity(0.85)).frame(width: max(0, x), height: 4)
+                    Circle().fill(.white).frame(width: 22, height: 22).offset(x: x - 11)
+                }
+                .frame(height: 30)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        model.holding = true
+                        model.set(Float(min(1, max(0, v.location.x / g.size.width))))
+                    }
+                    .onEnded { _ in model.release() })
+            }
+            .frame(height: 30)
+            Image(systemName: "speaker.wave.3.fill").font(.footnote)
+        }
+        .foregroundStyle(SimpleStyle.secondary)
+        .accessibilityElement()
+        .accessibilityLabel("Volume")
+        .accessibilityValue("\(Int(model.volume * 100)) %")
+    }
+}
