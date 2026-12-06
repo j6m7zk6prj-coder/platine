@@ -146,10 +146,18 @@ struct AlbumDetailView: View {
                             Text(album.artist).font(.title3)
                         }
                         .buttonStyle(.plain)
-                        Text([album.year > 0 ? "\(album.year)" : nil, "Lossless"].compactMap { $0 }.joined(separator: " · "))
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 2)
+                        // Comme Musique : « Hip-Hop/Rap · 2024 · ◉ Lossless ».
+                        HStack(spacing: 4) {
+                            let meta = [AlbumGenres.genre(album.id), album.year > 0 ? "\(album.year)" : nil]
+                                .compactMap { $0 }.joined(separator: " · ")
+                            if !meta.isEmpty { Text(meta + " ·") }
+                            Image(systemName: "waveform.circle.fill")
+                                .font(.caption2)
+                            Text("Lossless")
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .padding(.top, 3)
                     }
                     AlbumActionButtons(ids: album.tracks.map(\.id))
                         .padding(.top, 4)

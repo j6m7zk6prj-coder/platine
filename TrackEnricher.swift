@@ -92,15 +92,20 @@ enum TrackEnricher {
     /// Chaque album reçoit sa pochette officielle (catalogue Apple, haute résolution), une seule fois.
     /// Les sons gardent leur propre pochette ; ceux qui n'en ont pas prennent celle de l'album.
     static func fillAlbumCovers(_ library: Library) async {
-        let key = "albumCoverTriedV1"
+        let key = "albumCoverTriedV2"
         var tried = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         for a in library.albums where !tried.contains(a.id) {
             if Task.isCancelled { return }
-            guard !library.hasAlbumCover(a.id), !(a.tracks.first?.album.isEmpty ?? true) else {
+            let needsCover = !library.hasAlbumCover(a.id)
+            let needsGenre = AlbumGenres.genre(a.id) == nil
+            guard needsCover || needsGenre, !(a.tracks.first?.album.isEmpty ?? true) else {
                 tried.insert(a.id)
                 continue
             }
-            if let url = await officialAlbumCover(title: a.title, artist: a.artist) {
+            let hit = await officialAlbum(title: a.title, artist: a.artist)
+            // Le genre, comme Musique (« Hip-Hop/Rap »).
+            if let g = hit?.primaryGenreName, !g.isEmpty { AlbumGenres.set(g, for: a.id) }
+            if needsCover, let art = hit?.artworkUrl100, let url = URL(string: CoverSearch.hiRes(art)) {
                 var data = await download(url)
                 if data == nil, let alt = URL(string: CoverSearch.fallback(url.absoluteString)) { data = await download(alt) }
                 if let data, !library.hasAlbumCover(a.id) {
@@ -120,10 +125,16 @@ enum TrackEnricher {
         let artistName: String?
         let artworkUrl100: String?
         let trackCount: Int?
+        let primaryGenreName: String?
     }
 
     /// L'album exact dans le catalogue Apple (même titre, même artiste ; le vrai album avant le single).
     static func officialAlbumCover(title: String, artist: String) async -> URL? {
+        guard let art = await officialAlbum(title: title, artist: artist)?.artworkUrl100 else { return nil }
+        return URL(string: CoverSearch.hiRes(art))
+    }
+
+    private static func officialAlbum(title: String, artist: String) async -> AlbumHit? {
         let t = LyricsService.norm(title), ar = LyricsService.norm(artist)
         for country in ["FR", "US"] {
             guard var c = URLComponents(string: "https://itunes.apple.com/search") else { return nil }
@@ -140,8 +151,7 @@ enum TrackEnricher {
                 LyricsService.matches(clean(h.collectionName ?? ""), t)
                     && (ar.isEmpty || LyricsService.matches(LyricsService.norm(h.artistName ?? ""), ar))
             }
-            let best = hits.max { ($0.trackCount ?? 0) < ($1.trackCount ?? 0) }
-            if let art = best?.artworkUrl100 { return URL(string: CoverSearch.hiRes(art)) }
+            if let best = hits.max(by: { ($0.trackCount ?? 0) < ($1.trackCount ?? 0) }) { return best }
         }
         return nil
     }
@@ -297,5 +307,19 @@ enum TrackEnricher {
         let art = best.artworkUrl100.map { CoverSearch.hiRes($0) }
         return Found(album: name, year: year, number: isSingle(best) ? 0 : (best.trackNumber ?? 0),
                      cover: art.flatMap(URL.init(string:)))
+    }
+}
+
+
+/// Le genre de chaque album (catalogue Apple), gardé sur l'iPhone.
+enum AlbumGenres {
+    private static let key = "albumGenres"
+    static func genre(_ albumID: String) -> String? {
+        (UserDefaults.standard.dictionary(forKey: key) as? [String: String])?[albumID]
+    }
+    static func set(_ g: String, for albumID: String) {
+        var d = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        d[albumID] = g
+        UserDefaults.standard.set(d, forKey: key)
     }
 }
