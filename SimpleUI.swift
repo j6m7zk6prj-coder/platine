@@ -650,9 +650,7 @@ struct SimpleTrackRow: View {
             Spacer(minLength: 8)
             Text(formatTime(track.duration)).font(.footnote).foregroundStyle(SimpleStyle.secondary).monospacedDigit()
             Menu {
-                Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track.id]) }
-                Button("Lire plus tard", systemImage: "text.line.last.and.arrowtriangle.forward") { player.playLater([track.id]) }
-                Menu("Ajouter à une playlist", systemImage: "text.badge.plus") {
+                Menu("Ajouter à une playlist", systemImage: "plus.square") {
                     Button("Nouvelle playlist", systemImage: "plus") {
                         _ = library.createPlaylist(name: track.title, trackIDs: [track.id])
                         library.message = "Playlist créée"
@@ -664,8 +662,9 @@ struct SimpleTrackRow: View {
                         }
                     }
                 }
+                Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track.id]) }
                 Divider()
-                Button("Changer la pochette", systemImage: "photo") { editArt = true }
+                Button("Modifier les infos du titre", systemImage: "pencil") { editArt = true }
                 Button("Supprimer de la bibliothèque", systemImage: "trash", role: .destructive) {
                     library.remove([track.id])
                 }
@@ -684,7 +683,7 @@ struct SimpleTrackRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { SimpleSource.set(source); player.play(ids: queue, startAt: track.id) }
-        .sheet(isPresented: $editArt) { ArtworkEditor(trackID: track.id) }
+        .sheet(isPresented: $editArt) { SimpleEditSheet(target: .track(track.id)) }
     }
 }
 
@@ -731,6 +730,7 @@ struct SimpleBackHeader: View {
 
 struct SimpleAlbumView: View {
     let albumID: String
+    @Environment(\.dismiss) private var dismissPage
     @State private var editCover = false
     @State private var scrolled = false
     @Environment(Library.self) private var library
@@ -776,7 +776,7 @@ struct SimpleAlbumView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             SimpleBackHeader(menu: library.album(albumID).map { a in
                 AnyView(Menu {
-                    Button("Changer la pochette de l’album", systemImage: "photo") { editCover = true }
+                    Button("Modifier l’album", systemImage: "pencil") { editCover = true }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 22))
                 })
@@ -785,7 +785,7 @@ struct SimpleAlbumView: View {
         .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $editCover) {
-            if let a = library.album(albumID) { ArtworkEditor(trackID: a.tracks[0].id, albumID: a.id) }
+            SimpleEditSheet(target: .album(albumID), onAlbumRenamed: { _ in dismissPage() })
         }
     }
 }
