@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import Observation
 
 // MARK: - Morceaux et favoris
 
@@ -84,8 +85,8 @@ struct AlbumDetailView: View {
     @Environment(AppSettings.self) private var settings
     /// Position de l'en-tête à l'écran (pour faire suivre la grande pochette au défilement).
     @State private var albumCoverEditing = false
-    @State private var headerY: CGFloat = 0
-    @State private var headerBase: CGFloat?
+    /// Le défilement, suivi à part : seule la grande pochette se redessine à chaque image (fluide).
+    @State private var scroll = HeaderScroll()
     /// Nouvel identifiant après une modification.
     @State private var renamedID: String?
     @State private var showEdit = false
@@ -122,10 +123,9 @@ struct AlbumDetailView: View {
                         // Le titre arrive juste sous la pochette, sans passer dessus.
                         Color.clear
                             .frame(height: max(UIScreen.main.bounds.width * 0.6,
-                                               UIScreen.main.bounds.width * 0.97 - (headerBase ?? 110)))
+                                               UIScreen.main.bounds.width * 0.97 - (scroll.base ?? 110)))
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
-                                if headerBase == nil { headerBase = y }
-                                headerY = y
+                                scroll.update(y)
                             }
                     } else {
                         // Comme Musique : la pochette encadrée, sur le fond de sa propre couleur.
@@ -260,7 +260,7 @@ struct AlbumDetailView: View {
                             .animation(.easeInOut(duration: 0.4), value: album.cover.id)
                     }
                     if extended {
-                        ExtendedArtwork(track: album.cover, scroll: headerBase.map { headerY - $0 } ?? 0)
+                        ExtendedArtworkScrolling(track: album.cover, scroll: scroll)
                     }
                 }
                 .ignoresSafeArea()
@@ -931,4 +931,23 @@ struct AlbumActionButtons: View {
         .buttonStyle(PressStyle())
         .disabled(ids.isEmpty)
     }
+}
+
+
+/// Position de l'en-tête d'un album pendant le défilement (observée seulement par la grande pochette).
+@Observable
+final class HeaderScroll {
+    var y: CGFloat = 0
+    var base: CGFloat?
+    func update(_ newY: CGFloat) {
+        if base == nil { base = newY }
+        y = newY
+    }
+    var offset: CGFloat { base.map { y - $0 } ?? 0 }
+}
+
+struct ExtendedArtworkScrolling: View {
+    let track: Track
+    let scroll: HeaderScroll
+    var body: some View { ExtendedArtwork(track: track, scroll: scroll.offset) }
 }

@@ -10,7 +10,10 @@ import Observation
 @MainActor
 @Observable
 final class Library {
-    private(set) var tracks: [Track] = []
+    private(set) var tracks: [Track] = [] { didSet { tracksRevision &+= 1 } }
+    /// Change à chaque modification des morceaux (pour ne recalculer les albums qu'à ce moment-là).
+    @ObservationIgnored private var tracksRevision = 0
+    @ObservationIgnored private var albumsCache: (key: String, value: [AlbumInfo])?
     private(set) var playlists: [Playlist] = []
     /// Photo choisie pour un artiste : identifiant de l'artiste → nom du fichier image.
     private(set) var artistImages: [String: String] = [:]
@@ -148,7 +151,18 @@ final class Library {
 
     var totalDuration: Double { tracks.reduce(0) { $0 + $1.duration } }
 
+    /// Les albums, recalculés seulement quand les morceaux ou les pochettes changent
+    /// (avant : à chaque affichage, ce qui faisait ramer les pages pendant le défilement).
     var albums: [AlbumInfo] {
+        _ = tracks.count
+        let key = "\(tracksRevision)-\(artworkRevision)"
+        if let c = albumsCache, c.key == key { return c.value }
+        let value = computeAlbums()
+        albumsCache = (key, value)
+        return value
+    }
+
+    private func computeAlbums() -> [AlbumInfo] {
         Dictionary(grouping: tracks, by: \.albumKey).map { key, list in
             let sorted = list.sorted {
                 if $0.trackNumber != $1.trackNumber { return ($0.trackNumber == 0 ? Int.max : $0.trackNumber) < ($1.trackNumber == 0 ? Int.max : $1.trackNumber) }
