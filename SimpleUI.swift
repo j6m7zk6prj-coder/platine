@@ -14,6 +14,24 @@ enum SimpleStyle {
     static let secondary = Color.white.opacity(0.55)
 }
 
+/// La pochette avec son halo lumineux : une copie floue derrière elle, de ses propres couleurs.
+struct GlowArtwork: View {
+    let track: Track?
+    var radius: CGFloat = 0
+    var glow: CGFloat = 18
+    var strength: Double = 0.55
+
+    var body: some View {
+        ArtworkView(track: track, animated: false, cornerRadius: radius, bordered: false)
+            .background {
+                ArtworkView(track: track, animated: false, small: true, cornerRadius: radius, bordered: false)
+                    .scaleEffect(1.04)
+                    .blur(radius: glow)
+                    .opacity(strength)
+            }
+    }
+}
+
 struct SimpleRoot: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
@@ -42,8 +60,8 @@ struct SimpleRoot: View {
         .sheet(isPresented: $showPlayer) {
             SimplePlayerSheet()
                 .presentationDragIndicator(.hidden)
-                .presentationBackground(Color(white: 0.1))
-                .presentationCornerRadius(14)
+                .presentationBackground(Color(white: 0.15))
+                .presentationCornerRadius(12)
         }
         .tint(.blue)
         .preferredColorScheme(.dark)
@@ -86,9 +104,9 @@ struct SimpleMiniPlayer: View {
 
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
-        HStack(spacing: 12) {
-            ArtworkView(track: t, animated: false, small: true, cornerRadius: 4, bordered: false)
-                .frame(width: 40, height: 40)
+        HStack(spacing: 14) {
+            ArtworkView(track: t, animated: false, small: true, cornerRadius: 0, bordered: false)
+                .frame(width: 64, height: 64)
             Text(t?.title ?? "")
                 .font(.body.weight(.medium))
                 .lineLimit(1)
@@ -105,10 +123,10 @@ struct SimpleMiniPlayer: View {
                 .accessibilityLabel("Suivant")
         }
         .font(.system(size: 20))
-        .foregroundStyle(.white)
+        .foregroundStyle(.white.opacity(0.85))
         .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .frame(height: 58)
+        .padding(.trailing, 16)
+        .frame(height: 64)
         .background(SimpleStyle.bar)
         .overlay(alignment: .bottom) { SimpleStyle.line.frame(height: 0.5) }
         .contentShape(Rectangle())
@@ -273,14 +291,14 @@ struct SimpleLibraryView: View {
                 SimpleEmpty(icon: "square.stack", title: query.isEmpty ? "Aucun album" : "Aucun résultat",
                             text: query.isEmpty ? "Touche + pour importer de la musique." : "")
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 18) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 22) {
                     ForEach(albums) { a in
                         NavigationLink { SimpleAlbumView(albumID: a.id) } label: {
-                            VStack(spacing: 3) {
-                                ArtworkView(track: a.cover, animated: false, cornerRadius: 4, bordered: false)
+                            VStack(spacing: 1) {
+                                GlowArtwork(track: a.cover)
                                     .aspectRatio(1, contentMode: .fit)
-                                    .padding(.bottom, 5)
-                                Text(a.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    .padding(.bottom, 7)
+                                Text(a.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                                 Text(a.artist).font(.subheadline).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
                             }
                         }
@@ -292,7 +310,8 @@ struct SimpleLibraryView: View {
                         }
                     }
                 }
-                .padding(.top, 6)
+                .padding(.horizontal, 12)
+                .padding(.top, 14)
             }
         }
     }
@@ -303,13 +322,15 @@ struct SimpleLibraryView: View {
                 NavigationLink { SimpleArtistView(artistID: a.id) } label: {
                     HStack(spacing: 12) {
                         ArtworkView(track: a.albums.first?.cover ?? a.tracks.first, animated: false, small: true,
-                                    cornerRadius: 22, bordered: false)
-                            .frame(width: 44, height: 44)
-                        Text(a.name).font(.body)
+                                    cornerRadius: 31, bordered: false)
+                            .frame(width: 62, height: 62)
+                        Text(a.name).font(.title3.weight(.medium))
                         Spacer()
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SimpleStyle.secondary)
                     }
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
+                    .overlay(alignment: .bottom) { SimpleStyle.line.frame(height: 0.5) }
+                    .padding(.horizontal, 12)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -438,26 +459,13 @@ struct SimpleTrackRow: View {
     var body: some View {
         let current = player.currentID == track.id
         HStack(spacing: 12) {
-            if let number {
-                Group {
-                    if current {
-                        Image(systemName: "waveform").symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
-                    } else {
-                        Text("\(number)")
-                    }
-                }
-                .font(.subheadline)
-                .foregroundStyle(current ? Color.blue : SimpleStyle.secondary)
-                .frame(width: 24)
-            } else {
-                ArtworkView(track: track, animated: false, small: true, cornerRadius: 3, bordered: false)
-                    .frame(width: 44, height: 44)
+            if number == nil {
+                ArtworkView(track: track, animated: false, small: true, cornerRadius: 0, bordered: false)
+                    .frame(width: 46, height: 46)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(track.title).font(.body).foregroundStyle(current ? Color.blue : .white).lineLimit(1)
-                if number == nil {
-                    Text(track.displayArtist).font(.footnote).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
-                }
+                Text(track.displayArtist).font(.footnote).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             Text(formatTime(track.duration)).font(.footnote).foregroundStyle(SimpleStyle.secondary).monospacedDigit()
@@ -488,9 +496,9 @@ struct SimpleTrackRow: View {
             }
             .accessibilityLabel("Options")
         }
-        .padding(.vertical, number == nil ? 6 : 10)
+        .padding(.vertical, number == nil ? 6 : 9)
         .overlay(alignment: .bottom) {
-            SimpleStyle.line.frame(height: 0.5).padding(.leading, number == nil ? 56 : 36)
+            SimpleStyle.line.frame(height: 0.5).padding(.leading, number == nil ? 58 : 0)
         }
         .contentShape(Rectangle())
         .onTapGesture { player.play(ids: queue, startAt: track.id) }
@@ -516,7 +524,10 @@ struct SimpleBackHeader: View {
             Spacer()
             Text(title).font(.headline).lineLimit(1)
             Spacer()
-            Color.clear.frame(width: 70, height: 1)
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 22))
+                .foregroundStyle(.blue)
+                .opacity(0)
         }
         .padding(.horizontal, 12)
         .frame(height: 44)
@@ -533,22 +544,18 @@ struct SimpleAlbumView: View {
             if let a = library.album(albumID) {
                 ScrollView {
                     VStack(spacing: 0) {
-                        ArtworkView(track: a.cover, animated: false, cornerRadius: 6, bordered: false)
-                            .frame(width: 250, height: 250)
-                            .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
+                        GlowArtwork(track: a.cover, glow: 22, strength: 0.6)
+                            .frame(width: 236, height: 236)
                             .padding(.top, 8)
-                        Text(a.title).font(.title2.bold()).multilineTextAlignment(.center).padding(.top, 16)
+                        Text(a.title).font(.system(size: 30, weight: .bold)).multilineTextAlignment(.center).padding(.top, 22)
                         NavigationLink { SimpleArtistView(artistID: a.tracks[0].displayArtist.lowercased()) } label: {
-                            Text(a.artist).font(.title3).foregroundStyle(.blue)
+                            Text(a.artist).font(.title3).foregroundStyle(SimpleStyle.secondary)
                         }
                         .buttonStyle(.plain)
-                        if a.year > 0 {
-                            Text(verbatim: "\(a.year)").font(.footnote).foregroundStyle(SimpleStyle.secondary).padding(.top, 2)
-                        }
-                        SimplePlayButtons(ids: a.tracks.map(\.id)).padding(.top, 16)
+                        SimplePlayButtons(ids: a.tracks.map(\.id)).padding(.top, 22)
                         LazyVStack(spacing: 0) {
                             ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
-                                SimpleTrackRow(track: t, number: t.trackNumber > 0 ? t.trackNumber : i + 1, queue: a.tracks.map(\.id))
+                                SimpleTrackRow(track: t, number: i + 1, queue: a.tracks.map(\.id))
                             }
                         }
                         .padding(.top, 14)
@@ -580,17 +587,21 @@ struct SimplePlayButtons: View {
             button("Lire", "play.fill") { player.play(ids: ids, shuffled: false) }
             button("Aléatoire", "shuffle") { player.play(ids: ids, shuffled: true) }
         }
+        .padding(.horizontal, 8)
         .disabled(ids.isEmpty)
     }
 
     private func button(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.blue)
-                .frame(maxWidth: .infinity)
-                .frame(height: 46)
-                .background(RoundedRectangle(cornerRadius: 10).fill(SimpleStyle.card))
+            HStack(spacing: 22) {
+                Text(title)
+                Image(systemName: icon)
+            }
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.blue)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.13)))
         }
         .buttonStyle(.plain)
     }
@@ -730,6 +741,9 @@ struct SimplePlaylistsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(.blue)
                     Spacer()
                     Button { name = ""; naming = true } label: { Image(systemName: "plus") }
                         .font(.system(size: 21, weight: .medium))
@@ -747,16 +761,14 @@ struct SimplePlaylistsView: View {
                             NavigationLink { SimplePlaylistView(playlistID: p.id) } label: {
                                 HStack(spacing: 12) {
                                     ArtworkView(track: p.trackIDs.first.flatMap { library.track($0) }, animated: false,
-                                                small: true, cornerRadius: 4, bordered: false)
-                                        .frame(width: 56, height: 56)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(p.name).font(.body)
-                                        Text(songCount(p.trackIDs.count)).font(.footnote).foregroundStyle(SimpleStyle.secondary)
-                                    }
+                                                small: true, cornerRadius: 6, bordered: false)
+                                        .frame(width: 66, height: 66)
+                                    Text(p.name).font(.title3.weight(.medium))
                                     Spacer()
                                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SimpleStyle.secondary)
                                 }
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 8)
+                                .overlay(alignment: .bottom) { SimpleStyle.line.frame(height: 0.5).padding(.leading, 78) }
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -839,9 +851,9 @@ struct SimplePlayerSheet: View {
                     .transition(.opacity)
             } else {
                 Spacer(minLength: 12)
-                ArtworkView(track: t, animated: false, cornerRadius: 6, bordered: false)
+                GlowArtwork(track: t, glow: 24, strength: 0.5)
                     .aspectRatio(1, contentMode: .fit)
-                    .padding(.horizontal, 36)
+                    .padding(.horizontal, 44)
                     // Comme le lecteur classique : la pochette se rétracte en pause.
                     .scaleEffect(player.isPlaying ? 1 : 0.84)
                     .shadow(color: .black.opacity(player.isPlaying ? 0.5 : 0.25), radius: player.isPlaying ? 20 : 8, y: 10)
@@ -905,6 +917,19 @@ struct SimplePlayerSheet: View {
             .padding(.bottom, 10)
         }
         .background { HiddenVolumeView(model: volume).frame(width: 1, height: 1).opacity(0.01).allowsHitTesting(false) }
+        .background {
+            // Le fond gris avec les couleurs de la pochette en halo flou, comme le lecteur d'autrefois.
+            ZStack {
+                LinearGradient(colors: [Color(white: 0.23), Color(white: 0.13)], startPoint: .top, endPoint: .bottom)
+                ArtworkView(track: t, animated: false, small: true, cornerRadius: 0, bordered: false)
+                    .frame(width: 420, height: 420)
+                    .blur(radius: 90)
+                    .opacity(0.55)
+                    .offset(y: 120)
+                    .animation(.easeInOut(duration: 0.6), value: t?.id)
+            }
+            .ignoresSafeArea()
+        }
         .foregroundStyle(.white)
         .onChange(of: player.currentID) { _, id in if id == nil { dismiss() } }
     }
@@ -930,6 +955,16 @@ struct SimpleQueue: View {
                         }
                     }
                 }
+                if !player.upNext.isEmpty {
+                    HStack {
+                        Text("À suivre dans la file :").font(.headline)
+                        Spacer()
+                        Button("Effacer") { player.clearUpNext() }
+                            .foregroundStyle(SimpleStyle.secondary)
+                    }
+                    .padding(.top, 14)
+                    ForEach(player.upNext, id: \.self) { id in queueRow(id) }
+                }
                 HStack {
                     Text(t.map { $0.album.isEmpty ? "À suivre :" : "À suivre de \($0.album) :" } ?? "À suivre :")
                         .font(.headline)
@@ -945,31 +980,37 @@ struct SimpleQueue: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 14)
-                ForEach(player.upNext + player.upcomingInQueue.map { player.queue[$0] }, id: \.self) { id in
-                    if let n = library.track(id) {
-                        HStack(spacing: 12) {
-                            ArtworkView(track: n, animated: false, small: true, cornerRadius: 3, bordered: false).frame(width: 44, height: 44)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(n.title).lineLimit(1)
-                                Text(n.displayArtist).font(.footnote).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
-                            }
-                            Spacer()
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if let i = player.queue.firstIndex(of: id) { player.jump(toQueueIndex: i) }
-                        }
-                    }
-                }
+                ForEach(player.upcomingInQueue.map { player.queue[$0] }, id: \.self) { id in queueRow(id) }
             }
             .padding(.horizontal, 22)
         }
         .overlay(alignment: .topLeading) {
-            Button(action: close) { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)) }
+            Button(action: close) { Image(systemName: "xmark").font(.system(size: 20, weight: .regular)) }
                 .buttonStyle(.plain)
                 .padding(.leading, 22)
                 .padding(.top, -30)
                 .accessibilityLabel("Fermer la file")
+        }
+    }
+}
+
+extension SimpleQueue {
+    @ViewBuilder func queueRow(_ id: UUID) -> some View {
+        if let n = library.track(id) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(n.title).lineLimit(1)
+                    Text(n.displayArtist).font(.footnote).foregroundStyle(SimpleStyle.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "line.3.horizontal").foregroundStyle(SimpleStyle.secondary)
+            }
+            .padding(.vertical, 10)
+            .overlay(alignment: .bottom) { SimpleStyle.line.frame(height: 0.5) }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if let i = player.queue.firstIndex(of: id) { player.jump(toQueueIndex: i) }
+            }
         }
     }
 }
