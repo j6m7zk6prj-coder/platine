@@ -91,6 +91,8 @@ struct AlbumDetailView: View {
     @State private var showEdit = false
     @State private var editTitle = ""
     @State private var editArtist = ""
+    /// Comme Musique : le titre de l'album apparaît en haut quand on a fait défiler sous l'en-tête.
+    @State private var titleInBar = false
 
     private var currentID: String { renamedID ?? albumID }
 
@@ -125,23 +127,33 @@ struct AlbumDetailView: View {
                                 headerY = y
                             }
                     } else {
-                        ArtworkView(track: album.cover, animated: false, cornerRadius: 14)
-                            .frame(width: 250, height: 250)
-                            .shadow(color: .black.opacity(0.45), radius: 24, y: 14)
+                        // Comme Musique : la pochette encadrée, sur le fond de sa propre couleur.
+                        ArtworkView(track: album.cover, animated: false, cornerRadius: 10)
+                            .frame(width: 262, height: 262)
+                            .shadow(color: .black.opacity(0.35), radius: 22, y: 12)
+                            .padding(.top, 8)
                     }
-                    VStack(spacing: 4) {
+                    VStack(spacing: 2) {
                         Text(album.title)
-                            .font(extended ? .title.bold() : .title2.bold())
+                            .font(.title2.bold())
                             .multilineTextAlignment(.center)
                             .shadow(color: .black.opacity(extended ? 0.35 : 0), radius: 10, y: 2)
-                        Text(album.artist)
-                            .font(.title3)
-                            .foregroundStyle(.tint)
-                        Text([album.year > 0 ? "\(album.year)" : nil, songCount(album.tracks.count)].compactMap { $0 }.joined(separator: " · "))
-                            .font(.footnote)
+                            .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 110 } action: { hidden in
+                                withAnimation(.easeInOut(duration: 0.2)) { titleInBar = hidden }
+                            }
+                        NavigationLink {
+                            ArtistDetailView(artistID: album.tracks[0].displayArtist.lowercased())
+                        } label: {
+                            Text(album.artist).font(.title3)
+                        }
+                        .buttonStyle(.plain)
+                        Text([album.year > 0 ? "\(album.year)" : nil, "Lossless"].compactMap { $0 }.joined(separator: " · "))
+                            .font(.footnote.weight(.semibold))
                             .foregroundStyle(.secondary)
+                            .padding(.top, 2)
                     }
-                    PlayShuffleButtons(ids: album.tracks.map(\.id))
+                    AlbumActionButtons(ids: album.tracks.map(\.id))
+                        .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -150,13 +162,51 @@ struct AlbumDetailView: View {
 
                 TrackRows(tracks: album.tracks, numbered: true, showArtwork: false)
 
-                Text("\(songCount(album.tracks.count)), \(formatDuration(album.duration))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    if album.year > 0 { Text(verbatim: "\(album.year)") }
+                    Text("\(songCount(album.tracks.count)), \(formatDuration(album.duration))")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.top, 6)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+
+                // Comme Musique : les autres albums du même artiste, en carrousel.
+                let more = library.albums.filter { $0.id != album.id && $0.artist == album.artist }
+                if !more.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Plus de titres par \(album.artist)")
+                            .font(.title3.bold())
+                        ScrollView(.horizontal) {
+                            LazyHStack(spacing: 12) {
+                                ForEach(more) { a in
+                                    NavigationLink { AlbumDetailView(albumID: a.id) } label: {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            ArtworkView(track: a.cover, animated: false, cornerRadius: 8)
+                                                .frame(width: 160, height: 160)
+                                            Text(a.title).font(.subheadline).lineLimit(1)
+                                            if a.year > 0 {
+                                                Text(verbatim: "\(a.year)").font(.subheadline).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        .frame(width: 160, alignment: .leading)
+                                    }
+                                    .buttonStyle(PressStyle(circle: false))
+                                    .contextMenu { AlbumMenuItems(album: a) }
+                                }
+                            }
+                        }
+                        .scrollIndicators(.hidden)
+                    }
+                    .padding(.top, 22)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 24, trailing: 0))
+                }
             }
             .plainList()
+            .navigationTitle(titleInBar ? album.title : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -179,7 +229,7 @@ struct AlbumDetailView: View {
                             showEdit = true
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
                     }
                     .accessibilityLabel("Options de l’album")
                 }
@@ -190,12 +240,9 @@ struct AlbumDetailView: View {
             }
             .background {
                 ZStack(alignment: .top) {
-                    if extended {
-                        // Le fond continue exactement la couleur du bas de la pochette.
-                        EdgeBackground(track: album.cover)
-                    } else {
-                        AmbientBackground(track: album.cover, dim: 0.5)
-                    }
+                    // Comme Musique : un fond uni de la couleur de la pochette (un peu assombri pour le texte).
+                    EdgeBackground(track: album.cover)
+                    if !extended { Color.black.opacity(0.22).ignoresSafeArea() }
                     if extended {
                         ExtendedArtwork(track: album.cover, scroll: headerBase.map { headerY - $0 } ?? 0)
                     }
@@ -830,5 +877,42 @@ struct ExtendedArtwork: View {
             .init(color: .black.opacity(0.1), location: 0.94),
             .init(color: .clear, location: 1)
         ], startPoint: .top, endPoint: .bottom)
+    }
+}
+
+
+/// Les boutons d'un album, comme dans Musique : Aléatoire (rond), Lire (capsule blanche), Ajouter (rond).
+struct AlbumActionButtons: View {
+    let ids: [UUID]
+    @Environment(Player.self) private var player
+    @Environment(UIState.self) private var ui
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Button { player.play(ids: ids, shuffled: true) } label: {
+                Image(systemName: "shuffle")
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(width: 50, height: 50)
+                    .glassCircle()
+            }
+            .accessibilityLabel("Aléatoire")
+            Button { player.play(ids: ids, shuffled: false) } label: {
+                Label("Lire", systemImage: "play.fill")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .frame(width: 168, height: 50)
+                    .background(Capsule().fill(.white))
+            }
+            Button { ui.addToPlaylist = AddToPlaylistTarget(trackIDs: ids) } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(width: 50, height: 50)
+                    .glassCircle()
+            }
+            .accessibilityLabel("Ajouter à une playlist")
+        }
+        .foregroundStyle(.white)
+        .buttonStyle(PressStyle())
+        .disabled(ids.isEmpty)
     }
 }

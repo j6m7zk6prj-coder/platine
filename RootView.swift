@@ -107,12 +107,16 @@ extension RootView {
                 Tab("Bibliothèque", systemImage: "square.stack.fill", value: 1) {
                     NavigationStack { LibraryHomeView() }
                 }
+                // Comme Musique : Recherche dans son propre rond, à droite de la barre.
+                Tab(value: 2, role: .search) {
+                    NavigationStack { SearchView() }
+                }
             }
             // Comme Musique : le mini-lecteur est posé sur la barre d'onglets par iOS lui-même.
             // Il ne bouge plus quand on fait défiler ou qu'on change de page. Pas dans Découvrir (plein écran).
             .modifier(PlayerAccessory(enabled: selection.wrappedValue != 4) { ui.openPlayer() })
-            // La barre et le mini-lecteur gardent toujours la même taille et la même place.
-            .tabBarMinimizeBehavior(.never)
+            // Comme Musique : en faisant défiler, la barre se rétracte et le mini-lecteur s'y loge.
+            .tabBarMinimizeBehavior(.onScrollDown)
         } else {
             legacyTabs(selection: selection)
         }
