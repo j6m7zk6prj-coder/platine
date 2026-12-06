@@ -779,8 +779,8 @@ struct SimpleAlbumView: View {
                     Button("Changer la pochette de l’album", systemImage: "photo") { editCover = true }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 22))
-                }, showsBar: scrolled)
-            })
+                })
+            }, showsBar: scrolled)
         }
         .background(SimpleStyle.bg)
         .toolbar(.hidden, for: .navigationBar)
