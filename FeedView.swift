@@ -529,6 +529,9 @@ private struct FeedPage: View {
                     if !lines.isEmpty {
                         FeedLyrics(lines: lines, start: item.start, active: active, preview: preview)
                             .frame(height: min(300, h * 0.34), alignment: .top)
+                            // Les paroles restent dans leur zone (avant, les longues lignes débordaient sur le titre).
+                            // Sur les côtés, de la marge pour que la lueur des lettres ne soit pas coupée.
+                            .mask { Rectangle().padding(.horizontal, -24) }
                             .allowsHitTesting(false)
                             .transition(.opacity)
                     }
@@ -536,7 +539,8 @@ private struct FeedPage: View {
                     progress
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, geo.safeAreaInsets.bottom + 74)
+                // Au-dessus du bouton maison (jamais dessous, même sans marge de sécurité connue).
+                .padding(.bottom, max(geo.safeAreaInsets.bottom + 74, 116))
                 .foregroundStyle(.white)
                 .animation(.easeOut(duration: 0.4), value: lines.isEmpty)
             }
