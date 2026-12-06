@@ -181,6 +181,16 @@ struct FeedView: View {
                 }
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: $position)
+                // Les pochettes des pages suivantes et précédentes sont préparées à l'avance :
+                // en faisant défiler, la page arrive déjà prête (rien ne « se génère » sous les yeux).
+                .onChange(of: position, initial: true) { _, p in
+                    guard let i = items.firstIndex(where: { $0.id == p }) else { return }
+                    for j in [i + 1, i + 2, i - 1] where items.indices.contains(j) {
+                        if let t = library.track(items[j].trackID) {
+                            Task { _ = await FeedArtCache.shared.load(t, library: library) }
+                        }
+                    }
+                }
                 .scrollIndicators(.hidden)
                 .ignoresSafeArea()
             }
@@ -456,7 +466,24 @@ private struct FeedPage: View {
     @State private var liked = false
     @State private var burst = 0
     @State private var art: FeedArtCache.Art?
-    @State private var lines: [LyricLine] = []
+    @State private var lines: [LyricLine]
+
+    init(item: FeedItem, track: Track, active: Bool, preview: FeedPreview) {
+        self.item = item
+        self.track = track
+        self.active = active
+        self.preview = preview
+        // Les paroles sont prêtes dès l'affichage de la page (elles n'apparaissaient qu'après coup).
+        _lines = State(initialValue: Self.parse(track))
+    }
+
+    static func parse(_ track: Track) -> [LyricLine] {
+        let raw = track.lyrics ?? ""
+        var parsed = LyricsParser.isSynced(raw) ? (LyricsParser.parse(raw) ?? []).filter { !$0.isInterlude } : []
+        // Paroles d'une autre version (plus longues que le morceau) : forcément décalées, on ne les montre pas.
+        if let last = parsed.last, track.duration > 0, last.time > track.duration + 3 { parsed = [] }
+        return parsed
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -542,7 +569,7 @@ private struct FeedPage: View {
                 // Au-dessus du bouton maison (jamais dessous, même sans marge de sécurité connue).
                 .padding(.bottom, max(geo.safeAreaInsets.bottom + 74, 116))
                 .foregroundStyle(.white)
-                .animation(.easeOut(duration: 0.4), value: lines.isEmpty)
+
             }
             .frame(width: w, height: h)
             .contentShape(Rectangle())
@@ -552,16 +579,18 @@ private struct FeedPage: View {
         }
         .onAppear {
             liked = track.isFavorite
-            if art == nil { art = FeedArtCache.shared.cached(track, library: library) }
+            if art == nil, let ready = FeedArtCache.shared.cached(track, library: library) {
+                // Déjà préparée : elle s'affiche tout de suite, sans fondu.
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { art = ready }
+            }
         }
         .task(id: track.id) {
             if art == nil { art = await FeedArtCache.shared.load(track, library: library) }
         }
-        .task(id: track.lyrics) {
-            let raw = track.lyrics ?? ""
-            var parsed = LyricsParser.isSynced(raw) ? (LyricsParser.parse(raw) ?? []).filter { !$0.isInterlude } : []
-            // Paroles d'une autre version (plus longues que le morceau) : forcément décalées, on ne les montre pas.
-            if let last = parsed.last, track.duration > 0, last.time > track.duration + 3 { parsed = [] }
+        .onChange(of: track.lyrics) { _, _ in
+            let parsed = Self.parse(track)
             if parsed != lines { lines = parsed }
         }
     }
@@ -619,20 +648,22 @@ private struct FeedLyrics: View {
     /// Petite avance pour que la ligne s'allume au moment où elle est chantée.
     private let lead = 0.2
 
+    private let spacing: CGFloat = 16
+    /// La ligne chantée est toujours à la même hauteur dans la zone : seules les paroles glissent,
+    /// d'un seul bloc (avant, les lignes apparaissaient et disparaissaient une à une, et sautaient).
+    private let anchor: CGFloat = 46
+
     var body: some View {
-        let lo = max(0, current - 1)
-        let hi = min(lines.count - 1, current + 2)
-        VStack(alignment: .leading, spacing: 16) {
-            if lo <= hi {
-                ForEach(lo...hi, id: \.self) { i in
+        GeometryReader { g in
+            VStack(alignment: .leading, spacing: spacing) {
+                ForEach(lines.indices, id: \.self) { i in
                     row(i)
-                        .id(lines[i].id)
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 24)),
-                                                removal: .opacity.combined(with: .offset(y: -24))))
                 }
             }
+            .frame(width: g.size.width, alignment: .topLeading)
+            .offset(y: anchor - top(of: current))
+            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // La lueur peut déborder sur les côtés…
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
@@ -646,7 +677,11 @@ private struct FeedLyrics: View {
         }
         .padding(.horizontal, -20)
         .padding(.vertical, -14)
-        .onAppear { current = index(at: start + 1.6) }
+        .onAppear {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { current = index(at: start + 1.6) }
+        }
         // Suit le son : on ne redessine qu'au changement de ligne.
         .task(id: active) {
             guard active else { return }
@@ -658,6 +693,16 @@ private struct FeedLyrics: View {
                 try? await Task.sleep(for: .milliseconds(40))
             }
         }
+    }
+
+    /// Hauteur des lignes avant la ligne i (mesurées ; estimées tant qu'elles ne le sont pas).
+    private func top(of i: Int) -> CGFloat {
+        guard i > 0 else { return 0 }
+        var y: CGFloat = 0
+        for j in 0..<min(i, lines.count) {
+            y += (heights[lines[j].id] ?? fontSize * 2.5) + spacing
+        }
+        return y
     }
 
     @ViewBuilder private func row(_ i: Int) -> some View {
