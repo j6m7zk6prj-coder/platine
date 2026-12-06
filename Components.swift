@@ -158,6 +158,8 @@ struct ArtworkView: View {
 // (ou si iOS n'a plus de décodeur libre), c'est la pochette fixe qu'on voit — jamais un carré vide.
 final class LoopingVideoUIView: UIView {
     private let poster = UIImageView()
+    /// Vrai dès que la vidéo de cette adresse a été affichée une fois.
+    private var shown = false
     private let videoView = PlayerLayerView()
     private let queuePlayer = AVQueuePlayer()
     private var looper: AVPlayerLooper?
@@ -193,7 +195,16 @@ final class LoopingVideoUIView: UIView {
             let ready = layer.isReadyForDisplay
             DispatchQueue.main.async {
                 guard let self else { return }
-                UIView.animate(withDuration: 0.25) { self.videoView.alpha = ready ? 1 : 0 }
+                // Une fois la vidéo affichée, elle le reste : à chaque tour de boucle (ou en faisant défiler)
+                // elle repasse un instant « pas prête », et la pochette fixe réapparaissait en dessous,
+                // décalée : les deux images se chevauchaient.
+                if ready {
+                    guard !self.shown else { return }
+                    self.shown = true
+                    UIView.animate(withDuration: 0.25) { self.videoView.alpha = 1 }
+                } else if !self.shown {
+                    self.videoView.alpha = 0
+                }
             }
         }
         let center = NotificationCenter.default
@@ -215,6 +226,7 @@ final class LoopingVideoUIView: UIView {
     func load(_ url: URL) {
         guard url != self.url else { resume(); return }
         self.url = url
+        shown = false
         videoView.alpha = 0
         queuePlayer.removeAllItems()
         let item = AVPlayerItem(url: url)
