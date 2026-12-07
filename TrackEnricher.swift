@@ -18,12 +18,15 @@ enum TrackEnricher {
         var lyrics: String
     }
 
+    /// Les pochettes ne sont plus cherchées toutes seules : c'est toi qui les ajoutes.
+    static let autoArtwork = false
+
     static func enrich(_ id: UUID, library: Library) async -> Result {
         guard let t = library.track(id) else { return Result(album: nil, lyrics: "aucune") }
         var coverSet = false
 
         // 1. L'album (si le fichier ne le dit pas) et la pochette (si le fichier n'en a pas), comme Musique sur PC.
-        let noArtwork = library.artworkURL(t) == nil
+        let noArtwork = autoArtwork && library.artworkURL(t) == nil
         if t.album.isEmpty || noArtwork, let found = await findAlbum(title: t.title, artist: t.artist, duration: t.duration) {
             library.fillInfo(id, album: found.album, year: found.year, trackNumber: found.number)
             if noArtwork, let url = found.cover, let data = await download(url), let now = library.track(id) {
@@ -64,7 +67,7 @@ enum TrackEnricher {
         var improved = 0
         for t in library.tracks where !done.contains(t.id.uuidString) {
             if Task.isCancelled { return }
-            let needs = !LyricsParser.isSynced(t.lyrics ?? "") || t.album.isEmpty || library.artworkURL(t) == nil
+            let needs = !LyricsParser.isSynced(t.lyrics ?? "") || t.album.isEmpty || (autoArtwork && library.artworkURL(t) == nil)
             if needs {
                 let before = library.track(t.id)
                 let r = await enrich(t.id, library: library)

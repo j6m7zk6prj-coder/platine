@@ -12,10 +12,8 @@ struct RootView: View {
     @Namespace private var playerZoom
 
     var body: some View {
-        tabs(selection: $ui.selectedTab)
-        .overlay(alignment: .top) { Banner() }
-        .modifier(PlayerPresenter(isPresented: $ui.showPlayer, namespace: playerZoom, sourceID: "miniPlayer-\(ui.selectedTab)"))
-        .environment(\.playerZoomNamespace, playerZoom)
+        // Nouvelle interface façon Sonora (la même que sur iOS 26).
+        SimpleRoot()
         .sheet(item: $ui.editing) { target in
             ArtworkEditor(trackID: target.id)
         }
