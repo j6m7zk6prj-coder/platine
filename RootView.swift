@@ -10,26 +10,12 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     /// Le mini-lecteur s'agrandit en lecteur plein écran (et s'y referme en glissant vers le bas).
     @Namespace private var playerZoom
-    /// « sonora » : le lecteur simple façon Sonora. « appleMusic » : l'interface façon Apple Music 2026
-    /// (Liquid Glass, pochettes animées en grand, Découvrir, mix DJ…). Se change dans les réglages.
-    @AppStorage("interfaceStyle") private var interfaceStyle = "sonora"
 
     var body: some View {
         @Bindable var ui = ui
-        Group {
-            if interfaceStyle == "appleMusic" {
-                tabs(selection: $ui.selectedTab)
-                    .overlay(alignment: .top) { Banner() }
-                    .modifier(PlayerPresenter(isPresented: $ui.showPlayer, namespace: playerZoom,
-                                              sourceID: "miniPlayer-\(ui.selectedTab)"))
-                    .environment(\.playerZoomNamespace, playerZoom)
-                    .transition(.opacity)
-            } else {
-                SimpleRoot()
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.35), value: interfaceStyle)
+        // Refonte : un lecteur simple (Bibliothèque, Playlists, lecteur classique), sans Liquid Glass.
+        // Le reste de l'app reviendra fonctionnalité par fonctionnalité.
+        SimpleRoot()
         .sheet(item: $ui.editing) { target in
             ArtworkEditor(trackID: target.id)
         }

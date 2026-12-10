@@ -9,21 +9,10 @@ struct SettingsView: View {
     @State private var confirmDelete = false
     @State private var storage: Int64 = 0
     @State private var lockBytes: Int64 = 0
-    @AppStorage("interfaceStyle") private var interfaceStyle = "sonora"
 
     var body: some View {
         @Bindable var settings = settings
         Form {
-            Section {
-                Picker(selection: $interfaceStyle) {
-                    Text("Apple Music").tag("appleMusic")
-                    Text("Sonora (simple)").tag("sonora")
-                } label: {
-                    Label("Interface", systemImage: "rectangle.on.rectangle")
-                }
-            } footer: {
-                Text("Sonora : un lecteur simple, noir et bleu, comme l’ancien iOS. Toute ta musique reste la même.")
-            }
             Section {
                 NavigationLink {
                     TravelModeView()
