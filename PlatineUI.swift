@@ -48,7 +48,7 @@ enum PlatineTheme {
     }
 
     /// Choisir un album comme thème de l'app (fond = sa pochette floue et animée, accent = sa couleur).
-    static func useAlbum(_ album: AlbumInfo, library: Library) {
+    @MainActor static func useAlbum(_ album: AlbumInfo, library: Library) {
         let c = library.dominantColor(for: album.cover) ?? Color(hex: 0xFA2D48)
         // Couleur assez claire pour se lire sur le fond sombre.
         let ui = UIColor(c.mix(.white, 0.25))
