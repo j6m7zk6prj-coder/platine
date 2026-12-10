@@ -139,7 +139,7 @@ struct SimpleChorusHaptics: View {
     /// Début de chaque refrain : première ligne d'un groupe de lignes qui reviennent plusieurs fois.
     static func chorusStarts(_ lyrics: String?) -> [Double] {
         guard let lyrics, LyricsParser.isSynced(lyrics) else { return [] }
-        let lines = LyricsParser.parse(lyrics).filter { !$0.isInterlude }
+        let lines = (LyricsParser.parse(lyrics) ?? []).filter { !$0.isInterlude }
         func key(_ s: String) -> String {
             s.lowercased().filter { $0.isLetter || $0.isNumber }
         }
@@ -153,5 +153,17 @@ struct SimpleChorusHaptics: View {
             previousRepeated = repeated
         }
         return result
+    }
+}
+
+// MARK: - Zoom du mini lecteur vers le lecteur (iOS 18 et plus)
+
+extension View {
+    @ViewBuilder func zoomSource(_ id: String, in ns: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) { matchedTransitionSource(id: id, in: ns) } else { self }
+    }
+
+    @ViewBuilder func zoomTransition(_ id: String, in ns: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) { navigationTransition(.zoom(sourceID: id, in: ns)) } else { self }
     }
 }

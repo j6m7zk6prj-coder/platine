@@ -87,7 +87,7 @@ struct SimpleRoot: View {
         .sheet(isPresented: $showPlayer) {
             SimplePlayerSheet()
                 // La pochette du mini lecteur s'agrandit jusqu'au lecteur (transition officielle d'iOS).
-                .navigationTransition(.zoom(sourceID: "nowPlayingArt", in: zoom))
+                .zoomTransition("nowPlayingArt", in: zoom)
                 .scrollIndicators(.hidden)
                 .presentationDragIndicator(.hidden)
                 .presentationBackground(.ultraThinMaterial)
@@ -149,7 +149,7 @@ struct SimpleMiniPlayer: View {
         HStack(spacing: 19) {
             ArtworkView(track: t, animated: false, small: true, cornerRadius: 0, bordered: false)
                 .frame(width: 50, height: 50)
-                .matchedTransitionSource(id: "nowPlayingArt", in: zoom)
+                .zoomSource("nowPlayingArt", in: zoom)
             Text(t?.title ?? "")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(.primary)
