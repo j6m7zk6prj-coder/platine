@@ -210,6 +210,7 @@ struct SimpleToast: View {
 struct SimpleLibraryView: View {
     @Environment(Library.self) private var library
     @AppStorage("simpleChorusHaptic") private var chorusHaptic = true
+    @AppStorage("interfaceStyle") private var interfaceStyle = "sonora"
     @AppStorage("simpleLightMode") private var lightMode = false
     @Environment(AppSettings.self) private var settings
     @Environment(Player.self) private var player
@@ -356,6 +357,13 @@ struct SimpleLibraryView: View {
                             Toggle(isOn: $chorusHaptic) {
                                 Label("Vibrer au refrain", systemImage: "iphone.radiowaves.left.and.right")
                             }
+                            Picker(selection: $interfaceStyle) {
+                                Text("Sonora (simple)").tag("sonora")
+                                Text("Apple Music").tag("appleMusic")
+                            } label: {
+                                Label("Interface", systemImage: "rectangle.on.rectangle")
+                            }
+                            .pickerStyle(.menu)
                         }
                     }
                 } label: { Image(systemName: "plus") }
