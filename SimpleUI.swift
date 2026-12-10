@@ -62,6 +62,7 @@ struct SimpleRoot: View {
     @State private var tab = 0
     @State private var showPlayer = false
     @AppStorage("simpleLightMode") private var lightMode = false
+    @Namespace private var zoom
 
     var body: some View {
         VStack(spacing: 0) {
@@ -73,9 +74,9 @@ struct SimpleRoot: View {
                     .opacity(tab == 1 ? 1 : 0)
                     .allowsHitTesting(tab == 1)
             }
-            .overlay(alignment: .bottom) { SimpleToast().padding(.bottom, 10) }
+            .overlay(alignment: .bottom) { SimpleToastBar().padding(.bottom, 10) }
             if player.currentID != nil {
-                SimpleMiniPlayer { showPlayer = true }
+                SimpleMiniPlayer(zoom: zoom) { showPlayer = true }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             SimpleTabBar(tab: $tab)
@@ -85,11 +86,15 @@ struct SimpleRoot: View {
         .animation(.easeOut(duration: 0.25), value: player.currentID == nil)
         .sheet(isPresented: $showPlayer) {
             SimplePlayerSheet()
+                // La pochette du mini lecteur s'agrandit jusqu'au lecteur (transition officielle d'iOS).
+                .navigationTransition(.zoom(sourceID: "nowPlayingArt", in: zoom))
                 .scrollIndicators(.hidden)
                 .presentationDragIndicator(.hidden)
                 .presentationBackground(.ultraThinMaterial)
                 .presentationCornerRadius(12)
         }
+        .background { SimpleChorusHaptics() }
+        .sensoryFeedback(.success, trigger: SimpleFeedback.shared.success)
         .tint(.blue)
         // Pas de barre de défilement nulle part, comme Sonora.
         .scrollIndicators(.hidden)
@@ -104,18 +109,23 @@ struct SimpleTabBar: View {
 
     var body: some View {
         HStack {
-            item(0, "Bibliothèque", "folder.fill")
-            item(1, "Playlists", "music.note")
+            item(0, "Bibliothèque", "folder")
+            item(1, "Playlists", "music.note.list")
         }
         .padding(.top, 5)
         .frame(height: 49, alignment: .top)
+        .sensoryFeedback(.selection, trigger: tab)
         .background(SimpleStyle.bar.ignoresSafeArea(edges: .bottom))
     }
 
     private func item(_ i: Int, _ title: String, _ icon: String) -> some View {
-        Button { tab = i } label: {
+        Button { if tab != i { tab = i } } label: {
             VStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 21)).frame(height: 26)
+                Image(systemName: icon)
+                    .symbolVariant(tab == i ? .fill : .none)
+                    .font(.system(size: 21))
+                    .frame(height: 26)
+                    .symbolEffect(.bounce, value: i == 1 ? SimpleFeedback.shared.playlistBump : 0)
                 Text(title).font(.system(size: 10, weight: .medium))
             }
             .frame(maxWidth: .infinity)
@@ -128,7 +138,9 @@ struct SimpleTabBar: View {
 }
 
 struct SimpleMiniPlayer: View {
+    var zoom: Namespace.ID
     var open: () -> Void
+    @State private var tapped = 0
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
 
@@ -137,24 +149,26 @@ struct SimpleMiniPlayer: View {
         HStack(spacing: 19) {
             ArtworkView(track: t, animated: false, small: true, cornerRadius: 0, bordered: false)
                 .frame(width: 50, height: 50)
+                .matchedTransitionSource(id: "nowPlayingArt", in: zoom)
             Text(t?.title ?? "")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button { player.previous() } label: { Image(systemName: "backward.fill") }
+            Button { tapped += 1; player.previous() } label: { Image(systemName: "backward.fill") }
                 .padding(.trailing, 4)
                 .accessibilityLabel("Précédent")
-            Button { player.togglePlay() } label: {
+            Button { tapped += 1; player.togglePlay() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .frame(width: 14)
                     .contentTransition(.symbolEffect(.replace))
             }
             .padding(.trailing, 4)
             .accessibilityLabel(player.isPlaying ? "Pause" : "Lecture")
-            Button { player.next() } label: { Image(systemName: "forward.fill") }
+            Button { tapped += 1; player.next() } label: { Image(systemName: "forward.fill") }
                 .accessibilityLabel("Suivant")
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: tapped)
         .font(.system(size: 16))
         .foregroundStyle(Color(white: 0.56))
         .buttonStyle(.plain)
@@ -195,6 +209,7 @@ struct SimpleToast: View {
 
 struct SimpleLibraryView: View {
     @Environment(Library.self) private var library
+    @AppStorage("simpleChorusHaptic") private var chorusHaptic = true
     @AppStorage("simpleLightMode") private var lightMode = false
     @Environment(AppSettings.self) private var settings
     @Environment(Player.self) private var player
@@ -338,6 +353,9 @@ struct SimpleLibraryView: View {
                             Toggle(isOn: $lightMode) {
                                 Label("Mode clair", systemImage: "sun.max")
                             }
+                            Toggle(isOn: $chorusHaptic) {
+                                Label("Vibrer au refrain", systemImage: "iphone.radiowaves.left.and.right")
+                            }
                         }
                     }
                 } label: { Image(systemName: "plus") }
@@ -377,8 +395,12 @@ struct SimpleLibraryView: View {
     private var albumGrid: some View {
         Group {
             if albums.isEmpty {
-                SimpleEmpty(icon: "square.stack", title: query.isEmpty ? "Aucun album" : "Aucun résultat",
-                            text: query.isEmpty ? "Touche + pour importer de la musique." : "")
+                SimpleEmpty(icon: query.isEmpty ? "square.stack" : "magnifyingglass",
+                            title: query.isEmpty ? "Aucun album" : "Aucun résultat pour « \(query) »",
+                            text: query.isEmpty ? "Ajoute ta musique depuis Fichiers ou en Wi‑Fi depuis ton ordinateur."
+                                                : "Vérifie l’orthographe ou essaie avec le nom de l’artiste.",
+                            actionTitle: query.isEmpty ? "Importer des titres" : nil,
+                            action: query.isEmpty ? { open(.album) } : nil)
             } else {
                 let gap: CGFloat = smallGrid ? 12 : 16
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: smallGrid ? 3 : 2),
@@ -397,7 +419,10 @@ struct SimpleLibraryView: View {
                         .contextMenu {
                             Button("Lire", systemImage: "play") { SimpleSource.set(a.title); player.play(ids: a.tracks.map(\.id), shuffled: false) }
                             Button("Aléatoire", systemImage: "shuffle") { SimpleSource.set(a.title); player.play(ids: a.tracks.map(\.id), shuffled: true) }
-                            Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(a.tracks.map(\.id)) }
+                            Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                                player.playNext(a.tracks.map(\.id))
+                                SimpleFeedback.shared.show("« \(a.title) » sera lu ensuite", icon: "text.line.first.and.arrowtriangle.forward")
+                            }
                         }
                     }
                 }
@@ -608,18 +633,24 @@ struct SimpleEmpty: View {
     let icon: String
     let title: String
     let text: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 30)).foregroundStyle(.blue)
-            Text(title).font(.title2.bold())
-            if !text.isEmpty {
-                Text(text).font(.subheadline).foregroundStyle(SimpleStyle.secondary).multilineTextAlignment(.center)
+        // L'écran vide officiel d'iOS : un symbole, un titre, une phrase, et quoi faire ensuite.
+        ContentUnavailableView {
+            Label(title, systemImage: icon)
+        } description: {
+            if !text.isEmpty { Text(text) }
+        } actions: {
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 30)
-        .padding(.top, 150)
+        .padding(.top, 60)
     }
 }
 
@@ -653,20 +684,28 @@ struct SimpleTrackRow: View {
                 Menu("Ajouter à une playlist", systemImage: "plus.square") {
                     Button("Nouvelle playlist", systemImage: "plus") {
                         _ = library.createPlaylist(name: track.title, trackIDs: [track.id])
-                        library.message = "Playlist créée"
+                        SimpleFeedback.shared.playlistBump += 1
+                        SimpleFeedback.shared.success += 1
+                        SimpleFeedback.shared.show("Playlist « \(track.title) » créée", icon: "checkmark.circle.fill")
                     }
                     ForEach(library.playlists) { p in
                         Button(p.name) {
                             library.add([track.id], toPlaylist: p.id)
-                            library.message = "Ajouté à « \(p.name) »"
+                            SimpleFeedback.shared.playlistBump += 1
+                            SimpleFeedback.shared.success += 1
+                            SimpleFeedback.shared.show("Ajouté à « \(p.name) »", icon: "checkmark.circle.fill")
                         }
                     }
                 }
-                Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track.id]) }
+                Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                    player.playNext([track.id])
+                    SimpleFeedback.shared.success += 1
+                    SimpleFeedback.shared.show("« \(track.title) » sera lu ensuite", icon: "text.line.first.and.arrowtriangle.forward")
+                }
                 Divider()
                 Button("Modifier les infos du titre", systemImage: "pencil") { editArt = true }
                 Button("Supprimer de la bibliothèque", systemImage: "trash", role: .destructive) {
-                    library.remove([track.id])
+                    SimpleFeedback.shared.remove([track.id], label: "« \(track.title) » supprimé", library: library)
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -684,6 +723,11 @@ struct SimpleTrackRow: View {
         .contentShape(Rectangle())
         .onTapGesture { SimpleSource.set(source); player.play(ids: queue, startAt: track.id) }
         .sheet(isPresented: $editArt) { SimpleEditSheet(target: .track(track.id)) }
+        // Caché pendant les 5 secondes où l'on peut encore annuler la suppression.
+        .opacity(SimpleFeedback.shared.isHidden(track.id) ? 0 : 1)
+        .frame(height: SimpleFeedback.shared.isHidden(track.id) ? 0 : nil)
+        .clipped()
+        .animation(.easeInOut(duration: 0.25), value: SimpleFeedback.shared.isHidden(track.id))
     }
 }
 
@@ -966,7 +1010,8 @@ struct SimplePlaylistsView: View {
                 Text("Playlists").font(.system(size: 32, weight: .bold)).padding(.top, 8)
                 if library.playlists.isEmpty {
                     SimpleEmpty(icon: "music.note.list", title: "Aucune playlist",
-                                text: "Une fois ta musique ajoutée, crée une playlist avec le bouton +.")
+                                text: "Regroupe tes sons préférés pour chaque moment.",
+                                actionTitle: "Nouvelle playlist", action: { name = ""; naming = true })
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(library.playlists) { p in
@@ -985,7 +1030,13 @@ struct SimplePlaylistsView: View {
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
-                                Button("Supprimer", systemImage: "trash", role: .destructive) { library.deletePlaylist(p.id) }
+                                Button("Supprimer", systemImage: "trash", role: .destructive) {
+                                    let name = p.name, ids = p.trackIDs
+                                    library.deletePlaylist(p.id)
+                                    SimpleFeedback.shared.show("Playlist « \(name) » supprimée", icon: "trash") {
+                                        _ = library.createPlaylist(name: name, trackIDs: ids)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1207,10 +1258,21 @@ struct SimpleLyrics: View {
                     Text("Pas de paroles").font(.system(size: 20, weight: .semibold))
                     Text(notFound ? "Aucune parole trouvée pour ce morceau." : "Ce morceau n’a pas encore de paroles.")
                         .font(.subheadline).foregroundStyle(SimpleStyle.secondary)
-                    Button("Chercher les paroles") { Task { await search() } }
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.blue)
+                    Button(notFound ? "Réessayer" : "Chercher les paroles") { Task { await search() } }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
                         .padding(.top, 4)
+                    // Si rien n'est trouvé : coller des paroles copiées ailleurs (Genius, Notes…).
+                    Button("Coller depuis le presse-papiers", systemImage: "doc.on.clipboard") {
+                        if let text = UIPasteboard.general.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            library.setLyrics(track.id, text)
+                            SimpleFeedback.shared.show("Paroles ajoutées")
+                        } else {
+                            SimpleFeedback.shared.show("Le presse-papiers est vide", icon: "exclamationmark.circle.fill")
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.blue)
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 30)
@@ -1390,6 +1452,7 @@ struct SimpleSpeedMenu: View {
                 .foregroundStyle(current == .original ? Color(white: 0.5) : Color.blue)
                 .frame(width: 24, height: 44)
         }
+        .symbolEffect(.bounce, value: player.effect)
         .sensoryFeedback(.selection, trigger: player.effect)
         .accessibilityLabel("Vitesse")
     }
