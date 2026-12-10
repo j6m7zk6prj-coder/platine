@@ -57,8 +57,7 @@ struct SimpleEditSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .background(SimpleStyle.dyn(0.11, 0.97).ignoresSafeArea())
-        .presentationBackground(SimpleStyle.dyn(0.11, 0.97))
+        .platineThemed()
         .presentationCornerRadius(12)
         .onAppear(perform: load)
         .photosPicker(isPresented: $showPhotos, selection: $pickerItem, matching: .any(of: [.images, .videos]))
@@ -85,7 +84,7 @@ struct SimpleEditSheet: View {
                 .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .font(.system(size: 17))
-        .foregroundStyle(.blue)
+        .foregroundStyle(.tint)
         .padding(.horizontal, 16)
         .frame(height: 56)
         .padding(.top, 8)

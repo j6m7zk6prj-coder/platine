@@ -932,7 +932,7 @@ struct SimpleImportReview: View {
                 Spacer()
                 Button("Enregistrer") { save() }.fontWeight(.semibold).disabled(saving)
             }
-            .foregroundStyle(.blue)
+            .foregroundStyle(.tint)
             .padding(16)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -942,7 +942,7 @@ struct SimpleImportReview: View {
                             SimpleStyle.line.frame(height: 0.5)
                             TextField("Artiste", text: $albumArtist).padding(12)
                         }
-                        .background(RoundedRectangle(cornerRadius: 10).fill(SimpleStyle.card))
+                        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.18)))
                         .padding(.bottom, 18)
                     }
                     Label("Titres à ajouter", systemImage: "plus.circle.fill")
@@ -953,7 +953,7 @@ struct SimpleImportReview: View {
                         HStack(spacing: 12) {
                             Image(systemName: "music.note")
                                 .frame(width: 40, height: 40)
-                                .background(RoundedRectangle(cornerRadius: 4).fill(SimpleStyle.card))
+                                .background(RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.18)))
                             Text(u.deletingPathExtension().lastPathComponent).lineLimit(1)
                             Spacer()
                             Text("\(i + 1)").foregroundStyle(SimpleStyle.secondary)
@@ -1288,45 +1288,11 @@ struct SimpleLyrics: View {
     }
 
     private func synced(_ lines: [LyricLine]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying)) { _ in
-                let _ = player.currentTime
-                let now = player.liveTime + 0.2
-                let active = lines.lastIndex { $0.time <= now }
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 26) {
-                            Color.clear.frame(height: 30)
-                            ForEach(Array(lines.enumerated()), id: \.element.id) { i, l in
-                                let end = i + 1 < lines.count ? lines[i + 1].time : l.time + 5
-                                // Comme Apple Music : pas de minutage, tout en blanc, les lignes éloignées sont floutées.
-                                SimpleGlowLine(text: l.isInterlude ? "• • •" : l.text, start: l.time, end: end,
-                                               active: i == active, past: (active ?? -1) > i)
-                                    .blur(radius: i == active ? 0 : min(3, Double(abs(i - (active ?? 0))) * 0.9))
-                                    .animation(.easeOut(duration: 0.5), value: active)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                                .onTapGesture { player.seek(to: l.time) }
-                                .id(l.id)
-                            }
-                            Color.clear.frame(height: 260)
-                        }
-                        .padding(.horizontal, 24)
-                    }
-                    .scrollIndicators(.hidden)
-                    .mask(fade)
-                    .onAppear {
-                        if let active { proxy.scrollTo(lines[active].id, anchor: UnitPoint(x: 0.5, y: 0.3)) }
-                    }
-                    .onChange(of: active) { _, a in
-                        guard let a else { return }
-                        withAnimation(.spring(response: 0.7, dampingFraction: 0.86)) {
-                            proxy.scrollTo(lines[a].id, anchor: UnitPoint(x: 0.5, y: 0.3))
-                        }
-                    }
-                }
-            }
+        TimelineView(.animation(minimumInterval: 0.1, paused: !player.isPlaying)) { _ in
+            let _ = player.currentTime
+            let now = player.liveTime + 0.15
+            let active = lines.lastIndex { $0.time <= now } ?? -1
+            AppleLyricsStack(lines: lines, active: active)
         }
     }
 
@@ -1378,11 +1344,11 @@ struct SimpleGlowLine: View {
     @Environment(Player.self) private var player
     @State private var height: CGFloat = 0
 
-    private let size: CGFloat = 32
+    private let size: CGFloat = 34
 
     var body: some View {
         label
-            .foregroundStyle(Color.white.opacity(0.32))
+            .foregroundStyle(Color.white.opacity(past ? 0.3 : 0.35))
             .overlay(alignment: .topLeading) {
                 if active {
                     TimelineView(.animation(paused: !player.isPlaying)) { _ in
@@ -1392,23 +1358,23 @@ struct SimpleGlowLine: View {
                             .mask(alignment: .topLeading) { SweepMask(progress: progress(player.liveTime), rows: rows) }
                     }
                     // La lueur : deux halos, un serré et un large.
-                    .shadow(color: Color.white.opacity(0.55), radius: 6)
+                    .shadow(color: Color.white.opacity(0.4), radius: 5)
                     .transition(.opacity)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .scaleEffect(active ? 1 : 0.97, anchor: .leading)
+            .scaleEffect(active ? 1 : 0.96, anchor: .leading)
             .animation(.spring(response: 0.5, dampingFraction: 0.85), value: active)
             .accessibilityLabel(text)
     }
 
     private var label: some View {
-        Text(text).font(.system(size: size, weight: .bold)).lineSpacing(4)
+        Text(text).font(.system(size: size, weight: .bold)).lineSpacing(2)
     }
 
     private var rows: Int {
-        max(1, Int(((height + 4) / (size * 1.2 + 4)).rounded()))
+        max(1, Int(((height + 2) / (size * 1.2 + 2)).rounded()))
     }
 
     /// Avance lettre par lettre : la progression saute d'une lettre à la suivante, avec un petit fondu.
@@ -1630,5 +1596,83 @@ struct SimpleVolume: View {
         .accessibilityElement()
         .accessibilityLabel("Volume")
         .accessibilityValue("\(Int(model.volume * 100)) %")
+    }
+}
+
+/// Les paroles synchronisées comme Apple Music : la ligne chantée se place au tiers haut,
+/// les lignes suivantes la rejoignent en cascade (chacune un peu après l'autre), les autres sont
+/// estompées et floutées selon la distance. On peut faire défiler au doigt ; ça se recale après 3 s.
+struct AppleLyricsStack: View {
+    let lines: [LyricLine]
+    let active: Int
+    @Environment(Player.self) private var player
+    @State private var heights: [Int: CGFloat] = [:]
+    @State private var drag: CGFloat = 0
+    @State private var manual: CGFloat = 0
+    @State private var browsing = false
+    @State private var resume: Task<Void, Never>?
+
+    // Valeurs d'Apple Music sur iPhone : 34 pt gras, 2 pt d'interligne, ~30 pt entre deux lignes.
+    private let gap: CGFloat = 30
+    private let side: CGFloat = 28
+
+    var body: some View {
+        GeometryReader { g in
+            let anchor = g.size.height * 0.22
+            let focus = max(active, 0)
+            let base = anchor - top(of: focus) + (browsing ? manual + drag : 0)
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(lines.enumerated()), id: \.element.id) { i, l in
+                    let end = i + 1 < lines.count ? lines[i + 1].time : l.time + 5
+                    let d = i - focus
+                    SimpleGlowLine(text: l.isInterlude ? "• • •" : l.text, start: l.time, end: end,
+                                   active: i == active, past: i < active)
+                        .frame(width: g.size.width - side * 2, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[i] = $0 }
+                        .blur(radius: browsing || i == active ? 0 : min(4, CGFloat(abs(d)) * 1.1))
+                        .offset(x: side, y: base + top(of: i))
+                        // La cascade : les lignes du dessous partent chacune un peu plus tard.
+                        .animation(browsing ? nil : .spring(response: 0.62, dampingFraction: 0.86)
+                                    .delay(d > 0 ? min(Double(d), 8) * 0.045 : 0), value: active)
+                        .contentShape(Rectangle())
+                        .onTapGesture { player.seek(to: l.time); stopBrowsing() }
+                        .opacity(abs(d) > 14 ? 0 : 1)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+            .clipped()
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08),
+                                         .init(color: .black, location: 0.86), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { v in
+                        if !browsing { browsing = true; manual = 0 }
+                        resume?.cancel()
+                        drag = v.translation.height
+                    }
+                    .onEnded { v in
+                        manual += drag + (v.predictedEndTranslation.height - v.translation.height) * 0.4
+                        drag = 0
+                        resume = Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(3))
+                            if !Task.isCancelled { stopBrowsing() }
+                        }
+                    }
+            )
+        }
+    }
+
+    private func stopBrowsing() {
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.86)) { browsing = false; manual = 0; drag = 0 }
+    }
+
+    /// Position du haut de la ligne i dans la pile.
+    private func top(of i: Int) -> CGFloat {
+        guard i > 0 else { return 0 }
+        var y: CGFloat = 0
+        for k in 0..<min(i, lines.count) { y += (heights[k] ?? 44) + gap }
+        return y
     }
 }

@@ -15,6 +15,8 @@ struct PlatineBackdrop: Identifiable {
     let text: Color
     let text2: Color
     let clouds: Bool
+    /// Texte clair → apparence sombre (menus, champs, clavier).
+    var scheme: ColorScheme { [0, 6, 7].contains(id) ? .dark : .light }
 }
 
 enum PlatineTheme {
@@ -26,7 +28,42 @@ enum PlatineTheme {
         .init(id: 4, name: "Menthe", top: Color(hex: 0xA9D8C4), bottom: Color(hex: 0xEEF8F3), text: Color(hex: 0x15352A), text2: Color(hex: 0x4D6E61), clouds: true),
         .init(id: 5, name: "Sable", top: Color(hex: 0xE3CFAE), bottom: Color(hex: 0xFAF4EA), text: Color(hex: 0x3A2C17), text2: Color(hex: 0x77664D), clouds: false),
         .init(id: 6, name: "Nuit", top: Color(hex: 0x1B2533), bottom: Color(hex: 0x0B0F15), text: Color(hex: 0xEEF3F6), text2: Color(hex: 0x9FB0BB), clouds: false),
+        // 7 : le thème d'un album (sa pochette, animée et floutée, en fond).
+        .init(id: 7, name: "Pochette", top: Color(hex: 0x1A1A1F), bottom: Color(hex: 0x0B0B0E), text: .white, text2: .white.opacity(0.7), clouds: false),
     ]
+    /// Les fonds proposés en pastilles (le thème d'album se choisit à part).
+    static let swatchCount = 7
+    static let albumBackdrop = 7
+    static let albumAccent = 6
+    static let albumKey = "platineAlbumTheme"
+    static let albumColorKey = "platineAlbumColor"
+
+    /// La couleur d'accent : une des 6 couleurs, ou celle de l'album choisi comme thème.
+    static func accent(_ index: Int) -> Color {
+        if index == albumAccent {
+            let hex = UserDefaults.standard.integer(forKey: albumColorKey)
+            return hex == 0 ? accents[0].1 : Color(hex: UInt32(hex))
+        }
+        return accents[min(max(index, 0), accents.count - 1)].1
+    }
+
+    /// Choisir un album comme thème de l'app (fond = sa pochette floue et animée, accent = sa couleur).
+    static func useAlbum(_ album: AlbumInfo, library: Library) {
+        let c = library.dominantColor(for: album.cover) ?? Color(hex: 0xFA2D48)
+        // Couleur assez claire pour se lire sur le fond sombre.
+        let ui = UIColor(c.mix(.white, 0.25))
+        var h: CGFloat = 0, sat: CGFloat = 0, br: CGFloat = 0, al: CGFloat = 0
+        ui.getHue(&h, saturation: &sat, brightness: &br, alpha: &al)
+        let fixed = UIColor(hue: h, saturation: max(sat, 0.45), brightness: max(br, 0.85), alpha: 1)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        fixed.getRed(&r, green: &g, blue: &b, alpha: &al)
+        let hex = (Int(r * 255) << 16) | (Int(g * 255) << 8) | Int(b * 255)
+        let d = UserDefaults.standard
+        d.set(album.id, forKey: albumKey)
+        d.set(max(hex, 1), forKey: albumColorKey)
+        d.set(albumAccent, forKey: "platineAccent")
+        d.set(albumBackdrop, forKey: "platineBackdrop")
+    }
     static let accents: [(String, Color)] = [
         ("Rouge", Color(hex: 0xFA2D48)), ("Bleu", Color(hex: 0x0A84FF)), ("Rose", Color(hex: 0xFF4FA3)),
         ("Orange", Color(hex: 0xFF8A1F)), ("Vert", Color(hex: 0x28C76F)), ("Violet", Color(hex: 0x8E5CFF)),
@@ -45,7 +82,7 @@ struct PlatineStyle {
     @AppStorage("platineAccent") var accentIndex = 0
     @AppStorage("platineChrome") var chrome = true
     var backdrop: PlatineBackdrop { PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)] }
-    var accent: Color { PlatineTheme.accents[min(max(accentIndex, 0), PlatineTheme.accents.count - 1)].1 }
+    var accent: Color { PlatineTheme.accent(accentIndex) }
 }
 
 // MARK: Ciel et nuages
@@ -61,6 +98,9 @@ struct PlatineSky: View {
         GeometryReader { g in
             ZStack {
                 LinearGradient(colors: [b.top, b.top.mix(b.bottom, 0.3), b.bottom], startPoint: .top, endPoint: .bottom)
+                if b.id == PlatineTheme.albumBackdrop {
+                    PlatineAlbumSky()
+                }
                 if b.clouds {
                     ForEach(Array(Self.clouds.enumerated()), id: \.offset) { i, c in
                         Ellipse()
@@ -125,7 +165,7 @@ struct ChromeTitle: View {
             .shadow(color: .white.opacity(0.6), radius: 10)
             .shadow(color: Color(hex: 0x142838).opacity(0.25), radius: 8, y: 6)
         } else {
-            t.foregroundStyle(PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)].text)
+            t.foregroundStyle(PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)].text)
         }
     }
 }
@@ -137,38 +177,51 @@ struct ChromeTitle: View {
 struct CDDisc: View {
     let track: Track?
     var spinning = false
-    @State private var angle = 0.0
+    /// Vitesse de lecture (Slowed plus lent, Speed up / Nightcore plus rapide).
+    var rate: Double = 1
+    @State private var spin = DiscSpin()
 
     var body: some View {
         GeometryReader { g in
             let s = g.size.width
-            ZStack {
-                ArtworkView(track: track, animated: false, small: true, cornerRadius: 0, bordered: false)
-                    .frame(width: s, height: s)
-                    .rotationEffect(.degrees(angle))
-                    .mask(
-                        ZStack {
-                            Circle()
-                            Circle().frame(width: s * 0.235, height: s * 0.235).blendMode(.destinationOut)
-                        }
-                        .compositingGroup()
-                    )
-                Image("DiscOverlay").resizable().interpolation(.high)
+            // Rotation pilotée image par image : régulière, à la vitesse de lecture, et figée en pause.
+            TimelineView(.animation(paused: !spinning)) { ctx in
+                let angle = spin.angle(at: ctx.date, running: spinning, rate: rate)
+                ZStack {
+                    ArtworkView(track: track, animated: false, small: true, cornerRadius: 0, bordered: false)
+                        .frame(width: s, height: s)
+                        .rotationEffect(.degrees(angle))
+                        .mask(
+                            ZStack {
+                                Circle()
+                                Circle().frame(width: s * 0.235, height: s * 0.235).blendMode(.destinationOut)
+                            }
+                            .compositingGroup()
+                        )
+                    Image("DiscOverlay").resizable().interpolation(.high)
+                }
+                .frame(width: s, height: s)
             }
-            .frame(width: s, height: s)
         }
         .aspectRatio(1, contentMode: .fit)
         .compositingGroup()
         .shadow(color: Color(hex: 0x142838).opacity(0.35), radius: 10, y: 8)
-        .onAppear { if spinning { spin() } }
-        .onChange(of: spinning) { _, on in
-            if on { spin() } else { withAnimation(.easeOut(duration: 0.8)) { angle = (angle / 360).rounded() * 360 } }
-        }
         .accessibilityHidden(true)
     }
+}
 
-    private func spin() {
-        withAnimation(.linear(duration: 4).repeatForever(autoreverses: false)) { angle += 360 }
+/// Garde l'angle du disque entre deux images (un tour en 1,8 s à vitesse normale, 33 tours/min).
+final class DiscSpin {
+    private var value = 0.0
+    private var last: Date?
+
+    func angle(at date: Date, running: Bool, rate: Double) -> Double {
+        if running, let last {
+            let dt = min(max(date.timeIntervalSince(last), 0), 0.1)
+            value = (value + dt * 200 * rate).truncatingRemainder(dividingBy: 360)
+        }
+        last = running ? date : nil
+        return value
     }
 }
 
@@ -218,35 +271,17 @@ struct PlatineRoot: View {
     @State private var showLaunch = true
     @AppStorage("platineReplayLaunch") private var replay = false
     @AppStorage("platineAccent") private var accentIndex = 0
+    @AppStorage("platineBackdrop") private var backdropIndex = 0
     @State private var tab = 0
     @State private var showPlayer = false
     @State private var showSettings = false
     @Namespace private var zoom
 
     var body: some View {
-        let accent = PlatineTheme.accents[min(max(accentIndex, 0), 5)].1
+        let accent = PlatineTheme.accent(accentIndex)
         ZStack {
             PlatineSky()
-            ZStack {
-                NavigationStack { PlatineHome(showSettings: $showSettings, visible: tab == 0 && !showPlayer && !showLaunch) }
-                    .opacity(tab == 0 ? 1 : 0).allowsHitTesting(tab == 0)
-                NavigationStack { PlatineLibrary(showSettings: $showSettings) }
-                    .opacity(tab == 1 ? 1 : 0).allowsHitTesting(tab == 1)
-                NavigationStack { PlatineSearch() }
-                    .opacity(tab == 2 ? 1 : 0).allowsHitTesting(tab == 2)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 8) {
-                    SimpleToastBar()
-                    if player.currentID != nil {
-                        PlatineMiniPlayer(zoom: zoom) { showPlayer = true }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                    PlatineTabBar(tab: $tab)
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 4)
-            }
+            tabs
             if showLaunch {
                 PlatineLaunch { withAnimation(.easeInOut(duration: 0.5)) { showLaunch = false } }
                     .transition(.opacity)
@@ -257,11 +292,13 @@ struct PlatineRoot: View {
         .onChange(of: replay) { _, on in
             if on { replay = false; withAnimation(.easeInOut(duration: 0.3)) { showLaunch = true } }
         }
-        .sheet(isPresented: $showPlayer) {
+        // Comme Apple Music : le lecteur prend toute la page (on le baisse en glissant vers le bas).
+        .fullScreenCover(isPresented: $showPlayer) {
             PlatinePlayer()
                 .zoomTransition("platineNowPlaying", in: zoom)
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(28)
+        }
+        .onChange(of: tab) { _, _ in
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         .sheet(isPresented: $showSettings) { PlatineSettings() }
         .onAppear {
@@ -272,7 +309,63 @@ struct PlatineRoot: View {
         .background { SimpleChorusHaptics() }
         .sensoryFeedback(.success, trigger: SimpleFeedback.shared.success)
         .tint(accent)
+        .environment(\.colorScheme, PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)].scheme)
         .scrollIndicators(.hidden)
+    }
+
+    private var home: some View { NavigationStack { PlatineHome(showSettings: $showSettings, visible: tab == 0 && !showPlayer && !showLaunch) } }
+    private var libraryTab: some View { NavigationStack { PlatineLibrary(showSettings: $showSettings) } }
+    private var searchTab: some View { NavigationStack { PlatineSearch() } }
+
+    @ViewBuilder private var tabs: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            nativeTabs
+        } else {
+            customTabs
+        }
+        #else
+        customTabs
+        #endif
+    }
+
+    #if compiler(>=6.2)
+    /// La vraie barre d'onglets d'iOS 26 en Liquid Glass : on glisse le doigt d'un onglet à l'autre,
+    /// la recherche à part, et le mini lecteur posé dessus comme dans Apple Music.
+    @available(iOS 26.0, *)
+    private var nativeTabs: some View {
+        TabView(selection: $tab) {
+            Tab("Accueil", systemImage: "house.fill", value: 0) { home }
+            Tab("Bibliothèque", systemImage: "square.stack.fill", value: 1) { libraryTab }
+            Tab("Recherche", systemImage: "magnifyingglass", value: 2, role: .search) { searchTab }
+        }
+        .tabViewBottomAccessory {
+            PlatineAccessory(zoom: zoom) { if player.currentID != nil { showPlayer = true } }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .overlay(alignment: .bottom) { SimpleToastBar().padding(.bottom, 130).padding(.horizontal, 10) }
+        .sensoryFeedback(.selection, trigger: tab)
+    }
+    #endif
+
+    private var customTabs: some View {
+        ZStack {
+            home.opacity(tab == 0 ? 1 : 0).allowsHitTesting(tab == 0)
+            libraryTab.opacity(tab == 1 ? 1 : 0).allowsHitTesting(tab == 1)
+            searchTab.opacity(tab == 2 ? 1 : 0).allowsHitTesting(tab == 2)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
+                SimpleToastBar()
+                if player.currentID != nil {
+                    PlatineMiniPlayer(zoom: zoom) { showPlayer = true }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                PlatineTabBar(tab: $tab)
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 4)
+        }
     }
 }
 
@@ -283,7 +376,7 @@ struct PlatineTabBar: View {
     @AppStorage("platineAccent") private var accentIndex = 0
 
     var body: some View {
-        let accent = PlatineTheme.accents[min(max(accentIndex, 0), 5)].1
+        let accent = PlatineTheme.accent(accentIndex)
         HStack(spacing: 0) {
             item(0, "Accueil", "house.fill")
             item(1, "Bibliothèque", "square.stack.fill")
@@ -298,7 +391,7 @@ struct PlatineTabBar: View {
     }
 
     private func item(_ i: Int, _ title: String, _ icon: String) -> some View {
-        let accent = PlatineTheme.accents[min(max(accentIndex, 0), 5)].1
+        let accent = PlatineTheme.accent(accentIndex)
         return Button { if tab != i { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { tab = i } } } label: {
             VStack(spacing: 3) {
                 Image(systemName: icon).font(.system(size: 20, weight: .semibold)).frame(height: 24)
@@ -326,7 +419,7 @@ struct PlatineMiniPlayer: View {
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
         HStack(spacing: 12) {
-            CDDisc(track: t, spinning: player.isPlaying)
+            CDDisc(track: t, spinning: player.isPlaying, rate: player.effect.rate)
                 .frame(width: 46, height: 46)
                 .zoomSource("platineNowPlaying", in: zoom)
             VStack(alignment: .leading, spacing: 1) {
@@ -384,7 +477,7 @@ struct PlatineDeviceBadge: View {
     @State private var bob = false
 
     var body: some View {
-        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)]
+        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)]
         HStack(spacing: 6) {
             Image("Preview-Platine")
                 .resizable()
@@ -455,7 +548,7 @@ struct PlatineCircleButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)].text)
+                .foregroundStyle(PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)].text)
                 .frame(width: 38, height: 38)
                 .background(.white.opacity(0.26), in: Circle())
         }
@@ -492,8 +585,8 @@ struct PlatineHome: View {
     }
 
     var body: some View {
-        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)]
-        let accent = PlatineTheme.accents[min(max(accentIndex, 0), 5)].1
+        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)]
+        let accent = PlatineTheme.accent(accentIndex)
         let albums = recent
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -530,17 +623,6 @@ struct PlatineHome: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
                     .animation(.spring(response: 0.3), value: index)
-                    Button { pickForMe(albums.count) } label: {
-                        Label("Choisis pour moi", systemImage: "shuffle")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(accent)
-                            .padding(.horizontal, 22)
-                            .frame(height: 46)
-                            .background(.white.opacity(0.24), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 18)
                 }
             }
             .padding(.bottom, 30)
@@ -561,7 +643,7 @@ struct PlatineHome: View {
                        paused: !active,
                        onFocus: { i in
                            if index != i { index = i }
-                           if out != nil { out = nil }
+                           if out != nil { out = nil; ShelfSceneController.shared?.putAllDiscsBack() }
                        },
                        onOpen: { i in
                            guard let a = albums[safe: i] else { return }
@@ -574,35 +656,16 @@ struct PlatineHome: View {
                                bump += 1
                            }
                        },
-                       onLongPress: { _ in ShelfSceneController.shared?.toggleFlip() })
+                       onLongPress: { _ in ShelfSceneController.shared?.toggleFlip() },
+                       onDiscTap: { i in
+                           // Toucher le CD le range dans son boîtier.
+                           ShelfSceneController.shared?.setDiscOut(false, at: i)
+                           out = nil
+                           bump += 1
+                       })
             .onAppear { ShelfSceneController.shared?.useCompactFraming() }
     }
 
-    private func pickForMe(_ count: Int) {
-        guard count > 1 else { return }
-        let target = Int.random(in: 0..<count)
-        var steps = 10 + Int.random(in: 0...4)
-        var delay = 0.07
-        func tick() {
-            ShelfSceneController.shared?.putAllDiscsBack()
-            out = nil
-            ShelfSceneController.shared?.scroll(to: (index + 1) % count)
-            steps -= 1
-            if steps > 0 || index != target {
-                delay *= 1.1
-                DispatchQueue.main.asyncAfter(deadline: .now() + min(delay, 0.3)) { tick() }
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    if let id = recent[safe: index]?.id {
-                        ShelfSceneController.shared?.setDiscOut(true, at: index)
-                        out = id
-                        bump += 1
-                    }
-                }
-            }
-        }
-        tick()
-    }
 }
 
 extension Array {
@@ -622,7 +685,7 @@ struct PlatineLibrary: View {
     @State private var showWifi = false
 
     var body: some View {
-        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)]
+        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)]
         let albums = library.albums
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -670,14 +733,14 @@ struct PlatineLibrary: View {
         .background { PlatineSky() }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(for: String.self) { PlatineAlbumView(albumID: $0) }
-        .navigationDestination(isPresented: $showWifi) { WifiTransferView() }
+        .navigationDestination(isPresented: $showWifi) { WifiTransferView().scrollContentBackground(.hidden).platineThemed() }
         .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result, !urls.isEmpty {
                 picked = urls
                 reviewing = true
             }
         }
-        .sheet(isPresented: $reviewing) { SimpleImportReview(urls: picked, mode: importMode ?? .loose) }
+        .sheet(isPresented: $reviewing) { SimpleImportReview(urls: picked, mode: importMode ?? .loose).platineThemed() }
     }
 
     private func startImport(_ mode: SimpleImportMode) {
@@ -699,7 +762,7 @@ struct PlatineSearch: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)]
+        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)]
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let albums = q.isEmpty ? [] : library.albums.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) }
         let tracks = q.isEmpty ? [] : library.tracks.filter { $0.title.lowercased().contains(q) || $0.displayArtist.lowercased().contains(q) }.prefix(40)
@@ -785,8 +848,8 @@ struct PlatineTrackRow: View {
     @State private var editing = false
 
     var body: some View {
-        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)]
-        let accent = PlatineTheme.accents[min(max(accentIndex, 0), 5)].1
+        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)]
+        let accent = PlatineTheme.accent(accentIndex)
         let current = player.currentID == track.id
         HStack(spacing: 14) {
             if let number {
@@ -849,6 +912,7 @@ struct PlatineTrackRow: View {
 struct PlatineAlbumView: View {
     let albumID: String
     @Environment(Library.self) private var library
+    @Environment(AppSettings.self) private var settings
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
     @AppStorage("platineBackdrop") private var backdropIndex = 0
@@ -856,16 +920,29 @@ struct PlatineAlbumView: View {
     @State private var editing = false
 
     var body: some View {
-        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)]
-        let accent = PlatineTheme.accents[min(max(accentIndex, 0), 5)].1
+        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)]
+        let accent = PlatineTheme.accent(accentIndex)
         ZStack(alignment: .topLeading) {
             if let a = library.album(albumID) {
+                let moving = settings.animatedArtwork && library.motion(a.cover) != nil
                 ScrollView {
                     VStack(spacing: 0) {
-                        ArtworkView(track: a.cover, animated: true, cornerRadius: 6, bordered: false)
-                            .frame(width: 250, height: 250)
-                            .shadow(color: Color(hex: 0x142838).opacity(0.35), radius: 24, y: 16)
-                            .padding(.top, 64)
+                        if moving {
+                            // Comme Apple Music : la pochette animée occupe toute la largeur, jusqu'en haut
+                            // de l'écran, et se fond dans le fond.
+                            let w = UIScreen.main.bounds.width
+                            ArtworkView(track: a.cover, animated: true, cornerRadius: 0, bordered: false)
+                                .frame(width: w, height: w)
+                                .clipped()
+                                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.7),
+                                                             .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                                .padding(.bottom, -70)
+                        } else {
+                            ArtworkView(track: a.cover, animated: false, cornerRadius: 6, bordered: false)
+                                .frame(width: 250, height: 250)
+                                .shadow(color: Color(hex: 0x142838).opacity(0.35), radius: 24, y: 16)
+                                .padding(.top, 64)
+                        }
                         ChromeTitle(text: a.title, size: 34)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
@@ -894,6 +971,7 @@ struct PlatineAlbumView: View {
                     }
                     .padding(.bottom, 30)
                 }
+                .ignoresSafeArea(edges: moving ? .top : [])
             } else {
                 SimpleEmpty(icon: "square.stack", title: "Album introuvable", text: "").foregroundStyle(b.text)
             }
@@ -903,6 +981,12 @@ struct PlatineAlbumView: View {
                 if library.album(albumID) != nil {
                     Menu {
                         Button("Modifier l’album", systemImage: "pencil") { editing = true }
+                        if let a = library.album(albumID) {
+                            Button("Utiliser comme thème", systemImage: "paintpalette") {
+                                withAnimation(.easeInOut(duration: 0.5)) { PlatineTheme.useAlbum(a, library: library) }
+                                SimpleFeedback.shared.show("Thème « \(a.title) » appliqué")
+                            }
+                        }
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 16, weight: .bold))
@@ -920,10 +1004,11 @@ struct PlatineAlbumView: View {
         .sheet(isPresented: $editing) {
             SimpleEditSheet(target: .album(albumID), onAlbumRenamed: { _ in dismiss() })
         }
+        .environment(\.colorScheme, b.scheme)
     }
 
     private func glassButton(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
-        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)]
+        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)]
         return Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.system(size: 16, weight: .semibold))
@@ -941,45 +1026,60 @@ struct PlatineAlbumView: View {
 struct PlatinePlayer: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var volume = VolumeModel()
     @State private var editing = false
+    @State private var pull: CGFloat = 0
 
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
         let base = t.flatMap { library.dominantColor(for: $0) } ?? Color(hex: 0x3D8BE0)
-        VStack(spacing: 0) {
-            Capsule().fill(.white.opacity(0.35)).frame(width: 36, height: 5)
-                .frame(height: 22)
-                .contentShape(Rectangle())
-                .onTapGesture { dismiss() }
-            if showLyrics, let t {
-                SimpleLyrics(track: t)
-                    .transition(.opacity)
-            } else if showQueue {
-                compactHeader(t).padding(.top, 8)
-                SimpleQueue(close: { withAnimation(.easeInOut(duration: 0.3)) { showQueue = false } })
-                    .transition(.opacity)
-            } else {
-                Spacer(minLength: 8)
-                // Comme Apple Music : grande pochette arrondie, qui rapetisse en pause.
-                ArtworkView(track: t, animated: false, cornerRadius: 12, bordered: false)
-                    .aspectRatio(1, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .shadow(color: .black.opacity(player.isPlaying ? 0.4 : 0.2), radius: player.isPlaying ? 28 : 12, y: player.isPlaying ? 18 : 6)
-                    .scaleEffect(player.isPlaying ? 1 : 0.8)
-                    .animation(.spring(response: 0.55, dampingFraction: 0.68), value: player.isPlaying)
-                    .padding(.horizontal, 30)
-                    .transition(.opacity)
-                Spacer(minLength: 8)
-                titleRow(t)
+        // Pochette animée : comme Apple Music, elle prend tout le haut de l'écran et se fond dans le fond.
+        let moving = t.flatMap { settings.animatedArtwork ? library.motion($0) : nil } != nil
+        let fullBleed = moving && !showLyrics && !showQueue
+        GeometryReader { g in
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    Capsule().fill(.white.opacity(0.4)).frame(width: 36, height: 5)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                        .contentShape(Rectangle())
+                        .onTapGesture { dismiss() }
+                    if showLyrics, let t {
+                        compactHeader(t).padding(.top, 6)
+                        SimpleLyrics(track: t)
+                            .transition(.opacity)
+                    } else if showQueue {
+                        compactHeader(t).padding(.top, 6)
+                        PlatineQueue()
+                            .transition(.opacity)
+                    } else if fullBleed {
+                        Spacer(minLength: 0)
+                        titleRow(t)
+                    } else {
+                        Spacer(minLength: 8)
+                        // Grande pochette arrondie, qui rapetisse en pause.
+                        ArtworkView(track: t, animated: false, cornerRadius: 12, bordered: false)
+                            .aspectRatio(1, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: .black.opacity(player.isPlaying ? 0.4 : 0.2), radius: player.isPlaying ? 28 : 12, y: player.isPlaying ? 18 : 6)
+                            .scaleEffect(player.isPlaying ? 1 : 0.8)
+                            .animation(.spring(response: 0.55, dampingFraction: 0.68), value: player.isPlaying)
+                            .padding(.horizontal, 30)
+                            .transition(.opacity)
+                        Spacer(minLength: 8)
+                        titleRow(t)
+                    }
+                    PlatineScrubber().padding(.horizontal, 30).padding(.top, 18)
+                    controls.padding(.top, 12)
+                    PlatineVolume(model: volume).padding(.horizontal, 30).padding(.top, 20)
+                    bottomRow.padding(.top, 16).padding(.bottom, max(8, g.safeAreaInsets.bottom > 0 ? 4 : 12))
+                }
+                .padding(.top, g.safeAreaInsets.top > 0 ? 0 : 10)
             }
-            PlatineScrubber().padding(.horizontal, 30).padding(.top, 18)
-            controls.padding(.top, 14)
-            PlatineVolume(model: volume).padding(.horizontal, 30).padding(.top, 22)
-            bottomRow.padding(.top, 18).padding(.bottom, 10)
         }
         .foregroundStyle(.white)
         .background(alignment: .topLeading) {
@@ -991,12 +1091,35 @@ struct PlatinePlayer: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .background {
-            // Comme Apple Music : la pochette, très floue, bouge lentement en fond.
-            PlatineArtBackground(track: t, tint: base)
-                .ignoresSafeArea()
+        .background(alignment: .top) {
+            ZStack(alignment: .top) {
+                PlatineArtBackground(track: t, tint: base)
+                if moving {
+                    let w = UIScreen.main.bounds.width
+                    ArtworkView(track: t, animated: true, cornerRadius: 0, bordered: false)
+                        .frame(width: w, height: w * 1.25)
+                        .clipped()
+                        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.6),
+                                                     .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                        .opacity(fullBleed ? 1 : 0)
+                        .animation(.easeInOut(duration: 0.45), value: fullBleed)
+                        .accessibilityHidden(true)
+                }
+            }
+            .ignoresSafeArea()
         }
+        .offset(y: pull)
+        .simultaneousGesture(
+            // Glisser vers le bas pour baisser le lecteur (iOS 17 ; dès iOS 18 le zoom s'en charge aussi).
+            DragGesture(minimumDistance: 20)
+                .onChanged { v in if v.translation.height > 0, abs(v.translation.height) > abs(v.translation.width), v.startLocation.y < 260 { pull = v.translation.height } }
+                .onEnded { v in
+                    if pull > 130 || v.predictedEndTranslation.height > 400 && pull > 40 { dismiss() }
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { pull = 0 }
+                }
+        )
         .environment(\.colorScheme, .dark)
+        .statusBarHidden(false)
         .sheet(isPresented: $editing) { if let t { SimpleEditSheet(target: .track(t.id)) } }
         .onChange(of: player.currentID) { _, id in if id == nil { dismiss() } }
     }
@@ -1238,6 +1361,8 @@ struct PlatineSpeedMenu: View {
 
 struct PlatineSettings: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(Library.self) private var library
+    @AppStorage(PlatineTheme.albumKey) private var albumTheme = ""
     @Environment(AppSettings.self) private var settings
     @AppStorage("platineBackdrop") private var backdropIndex = 0
     @AppStorage("platineAccent") private var accentIndex = 0
@@ -1246,8 +1371,8 @@ struct PlatineSettings: View {
     @AppStorage("platineReplayLaunch") private var replay = false
 
     var body: some View {
-        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)]
-        let accent = PlatineTheme.accents[min(max(accentIndex, 0), 5)].1
+        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)]
+        let accent = PlatineTheme.accent(accentIndex)
         ZStack {
             PlatineSky()
             ScrollView {
@@ -1259,8 +1384,11 @@ struct PlatineSettings: View {
                     }
                     .padding(.top, 20)
                     card("Fond") {
-                        swatches(PlatineTheme.backdrops.map { ($0.name, AnyShapeStyle(LinearGradient(colors: [$0.top, $0.bottom], startPoint: .top, endPoint: .bottom))) },
+                        swatches(PlatineTheme.backdrops.prefix(PlatineTheme.swatchCount).map { ($0.name, AnyShapeStyle(LinearGradient(colors: [$0.top, $0.bottom], startPoint: .top, endPoint: .bottom))) },
                                  selected: $backdropIndex)
+                    }
+                    card("Thème d’un album") {
+                        albumThemes
                     }
                     card("Couleur d’accent") {
                         swatches(PlatineTheme.accents.map { ($0.0, AnyShapeStyle($0.1)) }, selected: $accentIndex)
@@ -1283,8 +1411,36 @@ struct PlatineSettings: View {
                 .padding(.bottom, 40)
             }
         }
+        .environment(\.colorScheme, b.scheme)
         .sensoryFeedback(.selection, trigger: backdropIndex)
         .sensoryFeedback(.selection, trigger: accentIndex)
+    }
+
+    /// Les pochettes : en toucher une donne son thème à toute l'app (fond animé flou + couleur).
+    private var albumThemes: some View {
+        let accent = PlatineTheme.accent(accentIndex)
+        return ScrollView(.horizontal) {
+            HStack(spacing: 12) {
+                ForEach(library.albums) { a in
+                    let on = backdropIndex == PlatineTheme.albumBackdrop && albumTheme == a.id
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.5)) { PlatineTheme.useAlbum(a, library: library) }
+                    } label: {
+                        VStack(spacing: 5) {
+                            ArtworkView(track: a.cover, animated: false, small: true, cornerRadius: 8, bordered: false)
+                                .frame(width: 64, height: 64)
+                                .padding(3)
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? accent : .clear, lineWidth: 2.5))
+                            Text(a.title).font(.system(size: 11)).lineLimit(1).frame(width: 70)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Thème \(a.title)")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
     }
 
     private func card<C: View>(_ title: String?, @ViewBuilder _ content: () -> C) -> some View {
@@ -1298,7 +1454,7 @@ struct PlatineSettings: View {
     }
 
     private func swatches(_ items: [(String, AnyShapeStyle)], selected: Binding<Int>) -> some View {
-        let accent = PlatineTheme.accents[min(max(accentIndex, 0), 5)].1
+        let accent = PlatineTheme.accent(accentIndex)
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 10)], spacing: 12) {
             ForEach(items.indices, id: \.self) { i in
                 Button { withAnimation(.easeInOut(duration: 0.4)) { selected.wrappedValue = i } } label: {
@@ -1478,6 +1634,8 @@ struct Cassette: View {
 struct PlatineArtBackground: View {
     let track: Track?
     let tint: Color
+    /// Ajoute la pochette animée (vidéo) floutée par-dessus.
+    var motion = false
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
@@ -1500,7 +1658,14 @@ struct PlatineArtBackground: View {
                         .opacity(0.7)
                 }
                 .frame(width: g.size.width, height: g.size.height)
-                .blur(radius: 70)
+                .overlay {
+                    if motion {
+                        ArtworkView(track: track, animated: true, cornerRadius: 0, bordered: false)
+                            .frame(width: side * 0.85, height: side * 0.85)
+                            .opacity(0.75)
+                    }
+                }
+                .blur(radius: 60)
                 .saturation(1.4)
                 .overlay(Color.black.opacity(0.28))
                 .clipped()
@@ -1549,14 +1714,14 @@ enum CaseSnapshots {
         scene.background.contents = UIColor.clear
         let n = builder.make(album, format: .cd, badges: [], extras: false)
         n.setWrapVisible(false)
-        // De trois quarts, pour voir l'épaisseur et la charnière.
-        n.root.eulerAngles = SCNVector3(0.1, -0.38, 0)
+        // Bien droit, de face.
+        n.root.eulerAngles = SCNVector3(0, 0, 0)
         scene.rootNode.addChildNode(n.root)
         let cam = SCNNode()
         let c = SCNCamera()
         c.fieldOfView = 22
         cam.camera = c
-        cam.position = SCNVector3(0, 0, 4.1)
+        cam.position = SCNVector3(0, 0, 3.9)
         cam.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(cam)
         let r = renderer ?? SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
@@ -1592,5 +1757,163 @@ struct CaseSnapshotView: View {
             withAnimation(.easeOut(duration: 0.25)) { image = img }
         }
         .accessibilityLabel(album.title)
+    }
+}
+
+// MARK: Thème d'album : la pochette (animée si elle l'est) floue qui bouge en fond
+
+struct PlatineAlbumSky: View {
+    @Environment(Library.self) private var library
+    @AppStorage(PlatineTheme.albumKey) private var albumID = ""
+
+    var body: some View {
+        let a = library.album(albumID)
+        let tint = a.flatMap { library.dominantColor(for: $0.cover) } ?? Color(hex: 0x2A2A33)
+        ZStack {
+            PlatineArtBackground(track: a?.cover, tint: tint, motion: true)
+            // Assombri en bas pour que tout reste lisible.
+            LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// Fond et couleurs du thème pour les sous-menus (feuilles de modification, import, réglages).
+struct PlatineThemedSheet: ViewModifier {
+    @AppStorage("platineBackdrop") private var backdropIndex = 0
+    @AppStorage("platineAccent") private var accentIndex = 0
+
+    func body(content: Content) -> some View {
+        let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), PlatineTheme.backdrops.count - 1)]
+        content
+            .background { PlatineSky() }
+            .presentationBackground { PlatineSky() }
+            .environment(\.colorScheme, b.scheme)
+            .tint(PlatineTheme.accent(accentIndex))
+    }
+}
+
+extension View {
+    func platineThemed() -> some View { modifier(PlatineThemedSheet()) }
+}
+
+#if compiler(>=6.2)
+/// Le mini lecteur dans la barre Liquid Glass d'iOS 26 (le verre est fourni par iOS).
+@available(iOS 26.0, *)
+struct PlatineAccessory: View {
+    var zoom: Namespace.ID
+    var open: () -> Void
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @State private var taps = 0
+
+    var body: some View {
+        let t = player.currentID.flatMap { library.track($0) }
+        HStack(spacing: 10) {
+            CDDisc(track: t, spinning: player.isPlaying, rate: player.effect.rate)
+                .frame(width: 32, height: 32)
+                .zoomSource("platineNowPlaying", in: zoom)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(t?.title ?? "Pas de lecture en cours").font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                if let t, placement != .inline {
+                    Text(t.displayArtist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button { taps += 1; player.togglePlay() } label: {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 18))
+                    .frame(width: 34, height: 36)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .disabled(t == nil)
+            .accessibilityLabel(player.isPlaying ? "Pause" : "Lecture")
+            if placement != .inline {
+                Button { taps += 1; player.next() } label: {
+                    Image(systemName: "forward.fill").font(.system(size: 16)).frame(width: 32, height: 36)
+                }
+                .disabled(t == nil)
+                .accessibilityLabel("Suivant")
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 6)
+        .padding(.trailing, 10)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .sensoryFeedback(.impact(weight: .light), trigger: taps)
+    }
+}
+#endif
+
+/// « À suivre », comme Apple Music : les titres qui viennent, aléatoire et répéter en haut.
+struct PlatineQueue: View {
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    toggle("shuffle", on: player.shuffle) { player.setShuffle(!player.shuffle) }
+                        .accessibilityLabel("Aléatoire")
+                    toggle(player.repeatMode == .one ? "repeat.1" : "repeat", on: player.repeatMode != .off) { player.cycleRepeat() }
+                        .accessibilityLabel("Répéter")
+                }
+                .padding(.bottom, 18)
+                if !player.upNext.isEmpty {
+                    HStack {
+                        Text("À suivre dans la file").font(.system(size: 17, weight: .bold))
+                        Spacer()
+                        Button("Effacer") { player.clearUpNext() }.font(.system(size: 15)).foregroundStyle(.white.opacity(0.6))
+                    }
+                    .padding(.bottom, 6)
+                    ForEach(player.upNext, id: \.self) { row($0) }
+                        .padding(.bottom, 14)
+                }
+                Text("À suivre").font(.system(size: 17, weight: .bold)).padding(.bottom, 6)
+                ForEach(player.upcomingInQueue.map { player.queue[$0] }, id: \.self) { row($0) }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 14)
+            .padding(.bottom, 20)
+        }
+        .scrollIndicators(.hidden)
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.04),
+                                     .init(color: .black, location: 0.94), .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+    }
+
+    private func toggle(_ icon: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(on ? Color.black.opacity(0.8) : Color.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(on ? Color.white.opacity(0.85) : Color.white.opacity(0.14), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: on)
+    }
+
+    @ViewBuilder private func row(_ id: UUID) -> some View {
+        if let n = library.track(id) {
+            HStack(spacing: 12) {
+                ArtworkView(track: n, animated: false, small: true, cornerRadius: 5, bordered: false)
+                    .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(n.title).font(.system(size: 15)).lineLimit(1)
+                    Text(n.displayArtist).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if let i = player.queue.firstIndex(of: id) { player.jump(toQueueIndex: i) }
+            }
+        }
     }
 }

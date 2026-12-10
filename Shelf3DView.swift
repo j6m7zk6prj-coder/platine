@@ -252,6 +252,7 @@ struct ShelfSceneView: UIViewRepresentable {
     var onFocus: (Int) -> Void
     var onOpen: (Int) -> Void
     var onLongPress: (Int) -> Void = { _ in }
+    var onDiscTap: (Int) -> Void = { _ in }
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
 
@@ -265,6 +266,7 @@ struct ShelfSceneView: UIViewRepresentable {
         c.onFocus = onFocus
         c.onOpen = onOpen
         c.onLongPress = onLongPress
+        c.onDiscTap = onDiscTap
         c.update(albums: albums, library: library, settings: settings)
         c.start()
         c.setPaused(paused)
@@ -276,6 +278,7 @@ struct ShelfSceneView: UIViewRepresentable {
         c.onFocus = onFocus
         c.onOpen = onOpen
         c.onLongPress = onLongPress
+        c.onDiscTap = onDiscTap
         c.update(albums: albums, library: library, settings: settings)
         c.setPaused(paused)
     }
@@ -337,6 +340,7 @@ final class ShelfSceneController: NSObject, UIGestureRecognizerDelegate {
     var onFocus: (Int) -> Void = { _ in }
     var onOpen: (Int) -> Void = { _ in }
     var onLongPress: (Int) -> Void = { _ in }
+    var onDiscTap: (Int) -> Void = { _ in }
     private var lastTime: CFTimeInterval = 0
 
     private var albums: [AlbumInfo] = []
@@ -662,6 +666,20 @@ final class ShelfSceneController: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
+    /// Le CD sorti sous le doigt (son index), s'il y en a un.
+    private func discHit(at point: CGPoint) -> Int? {
+        let hits = view.hitTest(point, options: [.searchMode: SCNHitTestSearchMode.all.rawValue])
+        for (i, album) in albums.enumerated() {
+            guard let n = nodes[album.id], n.discOut, let pivot = n.discPivot else { continue }
+            for h in hits {
+                var cur: SCNNode? = h.node
+                while let c = cur, c !== pivot { cur = c.parent }
+                if cur != nil { return i }
+            }
+        }
+        return nil
+    }
+
     /// L'album sous le doigt.
     private func albumIndex(at point: CGPoint) -> Int? {
         let hits = view.hitTest(point, options: [.searchMode: SCNHitTestSearchMode.closest.rawValue])
@@ -676,7 +694,10 @@ final class ShelfSceneController: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
-        guard let i = albumIndex(at: g.location(in: view)) else { return }
+        let p = g.location(in: view)
+        // Toucher le CD sorti : il se range dans son boîtier.
+        if let disc = discHit(at: p) { onDiscTap(disc); return }
+        guard let i = albumIndex(at: p) else { return }
         if i == Int(target.rounded()) { onOpen(i) } else { target = Double(i) }
     }
 
