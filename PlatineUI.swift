@@ -131,7 +131,8 @@ struct ChromeTitle: View {
 
 // MARK: CD et boîtier de CD
 
-/// Un CD réaliste : bord argenté, pochette imprimée, reflets irisés, moyeu transparent, trou.
+/// Un CD photo-réaliste : la pochette imprimée tourne, les reflets (bord argenté irisé, anneau miroir,
+/// moyeu transparent) restent fixes comme sous une vraie lumière.
 struct CDDisc: View {
     let track: Track?
     var spinning = false
@@ -141,49 +142,37 @@ struct CDDisc: View {
         GeometryReader { g in
             let s = g.size.width
             ZStack {
-                Circle().fill(AngularGradient(colors: [Color(hex: 0xD9DDE2), Color(hex: 0xF7F7F9), Color(hex: 0xC6CCD3), .white,
-                                                       Color(hex: 0xCFD5DB), Color(hex: 0xF2F2F4), Color(hex: 0xD9DDE2)], center: .center))
-                ZStack {
-                    ArtworkView(track: track, animated: false, small: true, cornerRadius: 0, bordered: false)
-                    Circle().fill(AngularGradient(stops: [
-                        .init(color: .clear, location: 0.0), .init(color: .clear, location: 0.08),
-                        .init(color: Color(red: 1, green: 0.47, blue: 0.78).opacity(0.22), location: 0.11),
-                        .init(color: Color(red: 0.47, green: 0.78, blue: 1).opacity(0.28), location: 0.14),
-                        .init(color: Color(red: 1, green: 0.98, blue: 0.67).opacity(0.22), location: 0.17),
-                        .init(color: .clear, location: 0.21), .init(color: .clear, location: 0.58),
-                        .init(color: Color(red: 0.47, green: 1, blue: 0.78).opacity(0.2), location: 0.61),
-                        .init(color: Color(red: 0.63, green: 0.55, blue: 1).opacity(0.25), location: 0.64),
-                        .init(color: .clear, location: 0.68), .init(color: .clear, location: 1),
-                    ], center: .center, angle: .degrees(210)))
-                }
-                .frame(width: s * 0.94, height: s * 0.94)
-                .clipShape(Circle())
-                .rotationEffect(.degrees(angle))
-                Circle().fill(LinearGradient(colors: [.white.opacity(0.45), .clear, .clear, .white.opacity(0.18)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                // moyeu transparent
-                Circle().fill(Color(white: 0.92).opacity(0.6)).frame(width: s * 0.32, height: s * 0.32)
-                    .overlay(Circle().stroke(.white.opacity(0.75), lineWidth: max(1, s * 0.01)))
-                Circle().strokeBorder(Color(white: 0.8).opacity(0.6), lineWidth: s * 0.03).frame(width: s * 0.2, height: s * 0.2)
-                Circle().fill(Color.black.opacity(0.55)).frame(width: s * 0.11, height: s * 0.11)
-                    .overlay(Circle().stroke(Color.black.opacity(0.3), lineWidth: 1))
+                ArtworkView(track: track, animated: false, small: true, cornerRadius: 0, bordered: false)
+                    .frame(width: s, height: s)
+                    .rotationEffect(.degrees(angle))
+                    .mask(
+                        ZStack {
+                            Circle()
+                            Circle().frame(width: s * 0.235, height: s * 0.235).blendMode(.destinationOut)
+                        }
+                        .compositingGroup()
+                    )
+                Image("DiscOverlay").resizable().interpolation(.high)
             }
             .frame(width: s, height: s)
         }
         .aspectRatio(1, contentMode: .fit)
         .compositingGroup()
-        .shadow(color: Color(hex: 0x142838).opacity(0.3), radius: 12, y: 8)
+        .shadow(color: Color(hex: 0x142838).opacity(0.35), radius: 10, y: 8)
         .onAppear { if spinning { spin() } }
-        .onChange(of: spinning) { _, on in if on { spin() } else { withAnimation(.easeOut(duration: 0.6)) { angle = angle.rounded() } } }
+        .onChange(of: spinning) { _, on in
+            if on { spin() } else { withAnimation(.easeOut(duration: 0.8)) { angle = (angle / 360).rounded() * 360 } }
+        }
         .accessibilityHidden(true)
     }
 
     private func spin() {
-        withAnimation(.linear(duration: 6).repeatForever(autoreverses: false)) { angle += 360 }
+        withAnimation(.linear(duration: 4).repeatForever(autoreverses: false)) { angle += 360 }
     }
 }
 
-/// Un boîtier de CD en volume : face avec charnière et reflet du plastique, tranche noire, dessus.
+/// Un boîtier de CD photo-réaliste : la pochette sous le plastique, la charnière à nervures,
+/// le film plastique d'emballage (plis, coins, soudure) et l'épaisseur du boîtier.
 struct JewelCase: View {
     let track: Track?
     let title: String
@@ -191,47 +180,30 @@ struct JewelCase: View {
 
     var body: some View {
         GeometryReader { g in
-            let w = g.size.width, h = g.size.height
-            let depth = max(8, w * 0.08)
+            let w = g.size.width
             ZStack(alignment: .topLeading) {
-                // tranche (côté gauche)
-                LinearGradient(colors: [Color(hex: 0x1B1D20), Color(hex: 0x2A2D31)], startPoint: .leading, endPoint: .trailing)
-                    .overlay(
-                        Text(title.uppercased())
-                            .font(.system(size: max(6, depth * 0.45), weight: .heavy))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .rotationEffect(.degrees(90))
-                    )
-                    .clipped()
-                    .overlay(Rectangle().stroke(.white.opacity(0.6), lineWidth: 0.6))
-                    .frame(width: depth, height: h)
-                    .transformEffect(CGAffineTransform(a: 1, b: depth * 0.35 / depth, c: 0, d: 1, tx: 0, ty: -depth * 0.35))
-                // face avant
-                ZStack(alignment: .leading) {
-                    ArtworkView(track: track, animated: false, small: true, cornerRadius: 0, bordered: false)
-                        .padding(.leading, w * 0.09)
-                    LinearGradient(colors: [.white.opacity(0.75), Color(hex: 0xD2DCE4).opacity(0.55), .white.opacity(0.7), Color(hex: 0xBEC8D2).opacity(0.5)],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .frame(width: w * 0.09)
-                        .overlay(alignment: .trailing) { Color.white.opacity(0.9).frame(width: 1) }
-                    LinearGradient(stops: [.init(color: .white.opacity(0.55), location: 0), .init(color: .clear, location: 0.3),
-                                           .init(color: .clear, location: 0.62), .init(color: .white.opacity(0.22), location: 0.7),
-                                           .init(color: .clear, location: 0.78)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 3))
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(.white.opacity(0.85), lineWidth: 1))
-                .frame(width: w - depth, height: h - depth * 0.35)
-                .offset(x: depth, y: 0)
+                Color.black
+                ArtworkView(track: track, animated: false, small: true, cornerRadius: 0, bordered: false)
+                    .frame(width: w * 0.915, height: w)
+                    .offset(x: w * 0.085)
+                Image("CaseOverlay").resizable().interpolation(.high)
             }
+            .frame(width: w, height: w)
+            .clipShape(RoundedRectangle(cornerRadius: w * 0.012))
+            // l'épaisseur du boîtier, en plastique clair
+            .background(
+                RoundedRectangle(cornerRadius: w * 0.012)
+                    .fill(LinearGradient(colors: [Color(white: 0.92).opacity(0.85), Color(white: 0.7).opacity(0.7)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .offset(x: -w * 0.03, y: w * 0.025)
+            )
         }
-        .aspectRatio(1.08, contentMode: .fit)
+        .aspectRatio(1, contentMode: .fit)
         .compositingGroup()
-        .shadow(color: Color(hex: 0x142838).opacity(0.3), radius: 10, x: 4, y: 10)
-        .rotation3DEffect(.degrees(tilt ? 10 : 0), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
-        .rotation3DEffect(.degrees(tilt ? -14 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+        .shadow(color: Color(hex: 0x142838).opacity(0.32), radius: 12, x: 2, y: 12)
+        .rotation3DEffect(.degrees(tilt ? 9 : 0), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
+        .rotation3DEffect(.degrees(tilt ? -13 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+        .accessibilityLabel(title)
     }
 }
 
@@ -584,13 +556,13 @@ struct PlatineHome: View {
                     let isOut = out == a.id && i == index
                     ZStack {
                         CDDisc(track: a.cover, spinning: isOut)
-                            .frame(width: 186, height: 186)
-                            .offset(x: 10, y: isOut ? -112 : 6)
-                            .animation(.spring(response: 0.6, dampingFraction: 0.62), value: isOut)
+                            .frame(width: 196, height: 196)
+                            .offset(x: 9, y: isOut ? -118 : 0)
+                            .animation(.spring(response: 0.6, dampingFraction: 0.66), value: isOut)
                         JewelCase(track: a.cover, title: a.title, tilt: false)
-                            .frame(width: 230)
+                            .frame(width: 220)
                     }
-                    .frame(width: 230, height: 214)
+                    .frame(width: 220, height: 220)
                     .rotation3DEffect(.degrees(Double(max(-1, min(1, d))) * -38), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
                     .scaleEffect(1 - min(ad, 1.5) * 0.18)
                     .offset(x: d * 150)
@@ -1062,9 +1034,9 @@ struct PlatinePlayer: View {
         }
         .foregroundStyle(.white)
         .background {
-            LinearGradient(colors: [top, top.mix(.black, 0.55)], startPoint: .top, endPoint: .bottom)
+            // Comme Apple Music : la pochette, très floue, bouge lentement en fond.
+            PlatineArtBackground(track: t, tint: top)
                 .ignoresSafeArea()
-                .animation(.easeInOut(duration: 0.6), value: t?.id)
         }
         .environment(\.colorScheme, .dark)
         .onChange(of: player.currentID) { _, id in if id == nil { dismiss() } }
@@ -1307,5 +1279,48 @@ struct Cassette: View {
             .frame(maxHeight: .infinity)
         }
         .shadow(color: Color(hex: 0x001E46).opacity(0.3), radius: 14, y: 10)
+    }
+}
+
+/// Le fond animé du lecteur : la pochette agrandie et très floue, en plusieurs couches qui tournent
+/// et dérivent doucement, comme dans Apple Music.
+struct PlatineArtBackground: View {
+    let track: Track?
+    let tint: Color
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            GeometryReader { g in
+                let side = max(g.size.width, g.size.height) * 1.3
+                ZStack {
+                    tint.mix(.black, 0.35)
+                    layer(side: side)
+                        .rotationEffect(.degrees(t.truncatingRemainder(dividingBy: 90) * 4))
+                        .offset(x: sin(t / 7) * g.size.width * 0.18, y: cos(t / 9) * g.size.height * 0.12)
+                    layer(side: side * 0.8)
+                        .rotationEffect(.degrees(-t.truncatingRemainder(dividingBy: 120) * 3))
+                        .offset(x: cos(t / 8) * g.size.width * 0.25, y: sin(t / 6) * g.size.height * 0.2)
+                        .opacity(0.85)
+                        .blendMode(.plusLighter)
+                    layer(side: side * 0.6)
+                        .rotationEffect(.degrees(t.truncatingRemainder(dividingBy: 72) * 5))
+                        .offset(x: sin(t / 5) * g.size.width * 0.2, y: sin(t / 11) * g.size.height * 0.25)
+                        .opacity(0.7)
+                }
+                .frame(width: g.size.width, height: g.size.height)
+                .blur(radius: 70)
+                .saturation(1.4)
+                .overlay(Color.black.opacity(0.28))
+                .clipped()
+            }
+        }
+        .animation(.easeInOut(duration: 1), value: track?.id)
+        .accessibilityHidden(true)
+    }
+
+    private func layer(side: CGFloat) -> some View {
+        ArtworkView(track: track, animated: false, small: true, cornerRadius: 0, bordered: false)
+            .frame(width: side, height: side)
     }
 }

@@ -1296,18 +1296,15 @@ struct SimpleLyrics: View {
                 let active = lines.lastIndex { $0.time <= now }
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 26) {
                             Color.clear.frame(height: 30)
                             ForEach(Array(lines.enumerated()), id: \.element.id) { i, l in
                                 let end = i + 1 < lines.count ? lines[i + 1].time : l.time + 5
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(formatTime(l.time))
-                                        .font(.system(size: 12, weight: .medium))
-                                        .monospacedDigit()
-                                        .foregroundStyle(i == active ? Color.blue : SimpleStyle.secondary)
-                                    SimpleGlowLine(text: l.isInterlude ? "• • •" : l.text, start: l.time, end: end,
-                                                   active: i == active, past: (active ?? -1) > i)
-                                }
+                                // Comme Apple Music : pas de minutage, tout en blanc, les lignes éloignées sont floutées.
+                                SimpleGlowLine(text: l.isInterlude ? "• • •" : l.text, start: l.time, end: end,
+                                               active: i == active, past: (active ?? -1) > i)
+                                    .blur(radius: i == active ? 0 : min(3, Double(abs(i - (active ?? 0))) * 0.9))
+                                    .animation(.easeOut(duration: 0.5), value: active)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .onTapGesture { player.seek(to: l.time) }
@@ -1381,22 +1378,21 @@ struct SimpleGlowLine: View {
     @Environment(Player.self) private var player
     @State private var height: CGFloat = 0
 
-    private let size: CGFloat = 26
+    private let size: CGFloat = 32
 
     var body: some View {
         label
-            .foregroundStyle(Color.primary.opacity(past ? 0.45 : 0.25))
+            .foregroundStyle(Color.white.opacity(0.32))
             .overlay(alignment: .topLeading) {
                 if active {
                     TimelineView(.animation(paused: !player.isPlaying)) { _ in
                         let _ = player.currentTime
                         label
-                            .foregroundStyle(Color.primary)
+                            .foregroundStyle(Color.white)
                             .mask(alignment: .topLeading) { SweepMask(progress: progress(player.liveTime), rows: rows) }
                     }
                     // La lueur : deux halos, un serré et un large.
-                    .shadow(color: Color.primary.opacity(0.7), radius: 4)
-                    .shadow(color: Color.primary.opacity(0.35), radius: 12)
+                    .shadow(color: Color.white.opacity(0.55), radius: 6)
                     .transition(.opacity)
                 }
             }

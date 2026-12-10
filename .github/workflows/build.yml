@@ -39,6 +39,14 @@ jobs:
             icon_set "$f" "AppIcon-$n" "$n"
             ALT="$ALT AppIcon-$n"
           done
+          # Images de l'interface : chaque fichier img-Nom.png devient l'image « Nom »
+          for f in img-*.png; do
+            [ -e "$f" ] || continue
+            n="${f#img-}"; n="${n%.png}"
+            mkdir -p "Platine/Assets.xcassets/$n.imageset"
+            cp "$f" "Platine/Assets.xcassets/$n.imageset/image.png"
+            echo '{ "images" : [ { "filename" : "image.png", "idiom" : "universal" } ], "info" : { "author" : "xcode", "version" : 1 } }' > "Platine/Assets.xcassets/$n.imageset/Contents.json"
+          done
           echo "ALT_ICONS=${ALT# }" >> "$GITHUB_ENV"
           echo "Icônes au choix :$ALT"
           find Platine -type f | sort
