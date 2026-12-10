@@ -477,7 +477,7 @@ struct Barcode: View {
 // MARK: - Le disque
 
 /// Le CD lui-même : surface irisée, impression de la pochette, trou central.
-struct CDDisc: View {
+struct OldCDDisc: View {
     let album: AlbumInfo
     var spinning: Bool
 
