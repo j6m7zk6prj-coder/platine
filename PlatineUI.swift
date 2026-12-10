@@ -240,7 +240,9 @@ struct JewelCase: View {
 struct PlatineRoot: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
-    @AppStorage("platineOnboarded") private var onboarded = false
+    /// L'animation de lancement se joue à chaque ouverture de l'app.
+    @State private var showLaunch = true
+    @AppStorage("platineReplayLaunch") private var replay = false
     @AppStorage("platineAccent") private var accentIndex = 0
     @State private var tab = 0
     @State private var showPlayer = false
@@ -271,13 +273,16 @@ struct PlatineRoot: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 4)
             }
-            if !onboarded {
-                PlatineLaunch { withAnimation(.easeInOut(duration: 0.5)) { onboarded = true } }
+            if showLaunch {
+                PlatineLaunch { withAnimation(.easeInOut(duration: 0.5)) { showLaunch = false } }
                     .transition(.opacity)
                     .zIndex(10)
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: player.currentID == nil)
+        .onChange(of: replay) { _, on in
+            if on { replay = false; withAnimation(.easeInOut(duration: 0.3)) { showLaunch = true } }
+        }
         .sheet(isPresented: $showPlayer) {
             PlatinePlayer()
                 .zoomTransition("platineNowPlaying", in: zoom)
@@ -1070,7 +1075,7 @@ struct PlatineSettings: View {
     @AppStorage("platineAccent") private var accentIndex = 0
     @AppStorage("platineChrome") private var chrome = true
     @AppStorage("simpleChorusHaptic") private var chorusHaptic = true
-    @AppStorage("platineOnboarded") private var onboarded = true
+    @AppStorage("platineReplayLaunch") private var replay = false
 
     var body: some View {
         let b = PlatineTheme.backdrops[min(max(backdropIndex, 0), 6)]
@@ -1101,7 +1106,7 @@ struct PlatineSettings: View {
                         .tint(accent)
                     }
                     card(nil) {
-                        Button("Revoir l’animation d’accueil") { dismiss(); onboarded = false }
+                        Button("Revoir l’animation de lancement") { dismiss(); replay = true }
                             .foregroundStyle(accent)
                     }
                 }
@@ -1154,6 +1159,13 @@ struct PlatineLaunch: View {
     @State private var go = false
     @State private var floatUp = false
     @State private var pop = 0
+    @State private var finished = false
+
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        done()
+    }
 
     private struct Obj: Identifiable {
         let id: Int
@@ -1216,25 +1228,16 @@ struct PlatineLaunch: View {
                         .animation(.easeOut(duration: 0.7).delay(1.5), value: go)
                 }
                 .position(x: w / 2, y: h * 0.42)
-                VStack(spacing: 10) {
-                    Button(action: done) {
-                        Text("Commencer").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color(hex: 0x0D3D75))
-                            .frame(maxWidth: .infinity).frame(height: 54).background(.white, in: Capsule())
-                    }
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 24)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 20)
-                .opacity(go ? 1 : 0)
-                .offset(y: go ? 0 : 40)
-                .animation(.spring(response: 0.7, dampingFraction: 0.75).delay(1.8), value: go)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { finish() }
         .onAppear {
             go = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { floatUp = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { pop += 1 }
+            // Puis l'app s'ouvre toute seule (un appui passe l'animation).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { finish() }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: pop)
     }
