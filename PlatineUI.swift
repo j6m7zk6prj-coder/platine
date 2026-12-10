@@ -534,7 +534,7 @@ struct PlatineHome: View {
                         .foregroundStyle(b.text)
                 } else {
                     carousel(albums)
-                        .frame(height: 340)
+                        .frame(height: 380)
                     let a = albums[min(index, albums.count - 1)]
                     VStack(spacing: 2) {
                         Text(a.title).font(.system(size: 24, weight: .bold)).lineLimit(1)
@@ -568,6 +568,7 @@ struct PlatineHome: View {
             }
             .padding(.bottom, 30)
         }
+        .background { PlatineSky() }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openAlbum) { PlatineAlbumView(albumID: $0) }
         .sensoryFeedback(.selection, trigger: index)
@@ -612,8 +613,8 @@ struct PlatineHome: View {
                     .accessibilityAddTraits(.isButton)
                 }
             }
+            .offset(y: 60)
             .frame(width: g.size.width, height: g.size.height)
-            .padding(.top, 90)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 12)
@@ -713,6 +714,7 @@ struct PlatineLibrary: View {
             }
             .padding(.bottom, 30)
         }
+        .background { PlatineSky() }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(for: String.self) { PlatineAlbumView(albumID: $0) }
         .navigationDestination(isPresented: $showWifi) { WifiTransferView() }
@@ -810,6 +812,7 @@ struct PlatineSearch: View {
             .padding(.bottom, 30)
         }
         .scrollDismissesKeyboard(.immediately)
+        .background { PlatineSky() }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(for: String.self) { PlatineAlbumView(albumID: $0) }
     }
@@ -959,6 +962,7 @@ struct PlatineAlbumView: View {
             }
             .padding(.horizontal, 16)
         }
+        .background { PlatineSky() }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $editing) {
             SimpleEditSheet(target: .album(albumID), onAlbumRenamed: { _ in dismiss() })
@@ -989,7 +993,8 @@ struct PlatinePlayer: View {
 
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
-        let top = t.flatMap { library.dominantColor(for: $0) } ?? Color(hex: 0x3D8BE0)
+        let base = t.flatMap { library.dominantColor(for: $0) } ?? Color(hex: 0x3D8BE0)
+        let top = base.mix(Color(hex: 0x3D8BE0), 0.35)
         VStack(spacing: 0) {
             Capsule().fill(.white.opacity(0.45)).frame(width: 40, height: 5).padding(.top, 10)
                 .onTapGesture { dismiss() }
