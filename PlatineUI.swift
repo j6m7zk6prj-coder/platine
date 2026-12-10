@@ -284,9 +284,7 @@ struct PlatineTabBar: View {
         }
         .padding(5)
         .frame(height: 64)
-        .background(.ultraThinMaterial.opacity(0.9), in: Capsule())
-        .background(Color(white: 0.16).opacity(0.55), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+        .platineGlass(Capsule())
         .environment(\.colorScheme, .dark)
         .tint(accent)
         .sensoryFeedback(.selection, trigger: tab)
@@ -345,9 +343,7 @@ struct PlatineMiniPlayer: View {
         .padding(.leading, 8)
         .padding(.trailing, 12)
         .frame(height: 62)
-        .background(.ultraThinMaterial.opacity(0.9), in: Capsule())
-        .background(Color(white: 0.16).opacity(0.55), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+        .platineGlass(Capsule())
         .environment(\.colorScheme, .dark)
         .contentShape(Capsule())
         .onTapGesture(perform: open)
@@ -978,7 +974,7 @@ struct PlatinePlayer: View {
                     SimpleLyrics(track: t)
                         .transition(.opacity)
                 } else {
-                    ArtworkView(track: t, animated: true, cornerRadius: 10, bordered: false)
+                    ArtworkView(track: t, animated: false, cornerRadius: 10, bordered: false)
                         .aspectRatio(1, contentMode: .fit)
                         .shadow(color: .black.opacity(0.45), radius: 30, y: 20)
                         .scaleEffect(player.isPlaying ? 1 : 0.86)
@@ -1322,5 +1318,21 @@ struct PlatineArtBackground: View {
     private func layer(side: CGFloat) -> some View {
         ArtworkView(track: track, animated: false, small: true, cornerRadius: 0, bordered: false)
             .frame(width: side, height: side)
+    }
+}
+
+// MARK: Vrai Liquid Glass d'iOS 26 (verre dépoli sur les versions plus anciennes)
+
+extension View {
+    @ViewBuilder func platineGlass<S: Shape>(_ shape: S) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
+        #else
+        self.background(.ultraThinMaterial, in: shape)
+        #endif
     }
 }

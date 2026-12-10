@@ -1333,7 +1333,7 @@ struct SimpleLyrics: View {
     /// La pochette à gauche avec son halo, le titre, l'artiste et le temps.
     private var header: some View {
         HStack(spacing: 14) {
-            GlowArtwork(track: track, animated: true, glow: 10, strength: 0.3)
+            GlowArtwork(track: track, animated: false, glow: 10, strength: 0.3)
                 .frame(width: 64, height: 64)
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title).font(.system(size: 17, weight: .bold)).lineLimit(1)
