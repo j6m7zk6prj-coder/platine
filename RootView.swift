@@ -15,7 +15,8 @@ struct RootView: View {
         @Bindable var ui = ui
         // Refonte : un lecteur simple (Bibliothèque, Playlists, lecteur classique), sans Liquid Glass.
         // Le reste de l'app reviendra fonctionnalité par fonctionnalité.
-        SimpleRoot()
+        // Nouvelle interface : ciel nuageux, titres chromés, boîtiers de CD.
+        PlatineRoot()
         .sheet(item: $ui.editing) { target in
             ArtworkEditor(trackID: target.id)
         }
