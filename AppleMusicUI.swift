@@ -770,11 +770,13 @@ struct AMAlbumPage: View {
         let h: CGFloat = 440 + (AMScreen.safeTop - 47)
         return ZStack(alignment: .top) {
             AM.albumBackground
-            AMProjectedArt(track: a.cover, animated: true, size: w * 1.103, top: 65 + (AMScreen.safeTop - 47), width: w, below: 120)
+            AMProjectedArt(track: a.cover, animated: true, size: w * 1.103, top: 65 + (AMScreen.safeTop - 47), width: w, below: 60,
+                           fadeStart: 335 + (AMScreen.safeTop - 47), fadeEnd: 445 + (AMScreen.safeTop - 47))
             titleStack(a, artistColor: .white)
                 .padding(.top, h - 440 + 412.3 - 22 * 0.952)
         }
-        .frame(width: w)
+        // La pochette déborde sous les boutons, mais la page continue à 440 pt (+ le titre).
+        .frame(width: w, height: h + 22.7, alignment: .top)
     }
 
     private func staticHeader(_ a: AlbumInfo) -> some View {

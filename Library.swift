@@ -1474,17 +1474,14 @@ extension Library {
             UIColor(white: 0.25, alpha: 1).setFill()
             c.fillEllipse(in: CGRect(x: 0.56 * s, y: 0.52 * s, width: 0.22 * s, height: 0.24 * s))
             // Repères : lignes tous les 10 %, bords marqués
-            UIColor(red: 1, green: 0.2, blue: 0.2, alpha: 0.55).setStroke()
-            c.setLineWidth(3)
+            UIColor(red: 1, green: 0.2, blue: 0.2, alpha: 0.35).setStroke()
+            c.setLineWidth(2)
             for k in 1..<10 {
                 let p = CGFloat(k) / 10 * s
                 c.move(to: CGPoint(x: p, y: 0)); c.addLine(to: CGPoint(x: p, y: s))
                 c.move(to: CGPoint(x: 0, y: p)); c.addLine(to: CGPoint(x: s, y: p))
             }
             c.strokePath()
-            UIColor.yellow.setStroke()
-            c.setLineWidth(8)
-            c.stroke(CGRect(x: 4, y: 4, width: s - 8, height: s - 8))
         }
     }
 }

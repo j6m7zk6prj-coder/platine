@@ -190,7 +190,8 @@ struct AMPlayer: View {
             if moving {
                 // Mesuré sur les captures : la pochette fait 1,1 × la largeur (430 pt), son haut est à 45 pt ;
                 // ses bords sont projetés au-dessus et en dessous.
-                AMProjectedArt(track: t, animated: true, size: W * 1.103, top: 45 + (artBottom - 560), width: W, below: 140)
+                AMProjectedArt(track: t, animated: true, size: W * 1.103, top: 45 + (artBottom - 560), width: W, below: 140,
+                               fadeStart: 440 + (artBottom - 560), fadeEnd: 525 + (artBottom - 560))
                     .opacity(mode == .art ? 1 : 0)
                     .animation(.easeInOut(duration: 0.4), value: mode == .art)
             }
@@ -571,12 +572,12 @@ struct AMQueue: View {
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 VStack(alignment: .leading, spacing: 1.5) {
                     HStack(spacing: 6) {
-                        Text(n.title).font(.system(size: 18)).lineLimit(1)
+                        Text(n.title).font(.system(size: 18)).lineLimit(1).layoutPriority(1)
                         if n.explicit { AMExplicitBadge(side: 12.5) }
                     }
                     Text(n.displayArtist).font(.system(size: 14)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: 0)
                 Image(systemName: "line.3.horizontal").resizable().scaledToFit()
                     .frame(width: 21, height: 10.6)
                     .foregroundStyle(.white.opacity(0.25))
@@ -627,44 +628,48 @@ struct AMProjectedArt: View {
     let top: CGFloat
     let width: CGFloat
     var below: CGFloat = 150
+    /// Fondu final (en pt depuis le haut de la vue) : opaque jusqu'à `fadeStart`, invisible à `fadeEnd`.
+    var fadeStart: CGFloat
+    var fadeEnd: CGFloat
     @Environment(Library.self) private var library
 
     var body: some View {
         let still = track.flatMap { library.image(for: $0) ?? library.thumbnail(for: $0) }
         let key = track?.id.uuidString ?? ""
+        let total = top + size + below
         ZStack(alignment: .top) {
+            // Bords étirés : le haut vers le haut, le bas vers le bas, en traînées douces.
             if let still, top > 0, let s = AMStrip.strip(still, key: key, top: true) {
                 Image(uiImage: s).resizable()
-                    .frame(width: size, height: top + 8)
-                    .blur(radius: 6, opaque: false)
-                    .offset(y: -2)
+                    .frame(width: size, height: top + 4)
+                    .blur(radius: 10, opaque: true)
             }
             if let still, let s = AMStrip.strip(still, key: key, top: false) {
                 Image(uiImage: s).resizable()
-                    .frame(width: size, height: below)
-                    .blur(radius: 9, opaque: false)
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.55), location: 0.35),
-                                                 .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .offset(y: top + size - 10)
+                    .frame(width: size, height: below + 4)
+                    .blur(radius: 12, opaque: true)
+                    .offset(y: top + size - 2)
             }
             ArtworkView(track: track, animated: animated, cornerRadius: 0, bordered: false)
                 .frame(width: size, height: size)
                 .overlay {
-                    // Le bas de la pochette se floute un peu avant de partir en traînées.
+                    // Le bas se floute de plus en plus avant de partir en traînées.
                     if let still {
                         Image(uiImage: still).resizable().scaledToFill()
                             .frame(width: size, height: size).clipped()
-                            .blur(radius: 8, opaque: true)
-                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.8), .init(color: .black, location: 1)],
+                            .blur(radius: 12, opaque: true)
+                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.72), .init(color: .black, location: 0.97)],
                                                  startPoint: .top, endPoint: .bottom))
                     }
                 }
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0.9), .init(color: .black.opacity(0), location: 1.0)],
-                                     startPoint: .top, endPoint: .bottom))
                 .offset(y: top)
         }
-        .frame(width: width, height: top + size + below, alignment: .top)
+        .frame(width: width, height: total, alignment: .top)
         .clipped()
+        .mask(LinearGradient(stops: [.init(color: .black, location: min(1, fadeStart / total)),
+                                     .init(color: .black.opacity(0.45), location: min(1, (fadeStart + (fadeEnd - fadeStart) * 0.45) / total)),
+                                     .init(color: .clear, location: min(1, fadeEnd / total))],
+                             startPoint: .top, endPoint: .bottom))
         .accessibilityHidden(true)
     }
 }
