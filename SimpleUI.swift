@@ -1344,11 +1344,11 @@ struct SimpleGlowLine: View {
     @Environment(Player.self) private var player
     @State private var height: CGFloat = 0
 
-    private let size: CGFloat = 34
+    private let size: CGFloat = 33
 
     var body: some View {
         label
-            .foregroundStyle(Color.white.opacity(past ? 0.3 : 0.35))
+            .foregroundStyle(Color.white.opacity(active ? 0.45 : 0.3))
             .overlay(alignment: .topLeading) {
                 if active {
                     TimelineView(.animation(paused: !player.isPlaying)) { _ in
@@ -1358,23 +1358,23 @@ struct SimpleGlowLine: View {
                             .mask(alignment: .topLeading) { SweepMask(progress: progress(player.liveTime), rows: rows) }
                     }
                     // La lueur : deux halos, un serré et un large.
-                    .shadow(color: Color.white.opacity(0.4), radius: 5)
+                    .shadow(color: Color.white.opacity(0.18), radius: 4)
                     .transition(.opacity)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .scaleEffect(active ? 1 : 0.96, anchor: .leading)
+            .scaleEffect(active ? 1 : 0.985, anchor: .leading)
             .animation(.spring(response: 0.5, dampingFraction: 0.85), value: active)
             .accessibilityLabel(text)
     }
 
     private var label: some View {
-        Text(text).font(.system(size: size, weight: .bold)).lineSpacing(2)
+        Text(text).font(.system(size: size, weight: .bold)).lineSpacing(4)
     }
 
     private var rows: Int {
-        max(1, Int(((height + 2) / (size * 1.2 + 2)).rounded()))
+        max(1, Int(((height + 4) / (size * 1.2 + 4)).rounded()))
     }
 
     /// Avance lettre par lettre : la progression saute d'une lettre à la suivante, avec un petit fondu.
@@ -1613,12 +1613,12 @@ struct AppleLyricsStack: View {
     @State private var resume: Task<Void, Never>?
 
     // Valeurs d'Apple Music sur iPhone : 34 pt gras, 2 pt d'interligne, ~30 pt entre deux lignes.
-    private let gap: CGFloat = 30
-    private let side: CGFloat = 28
+    private let gap: CGFloat = 24
+    private let side: CGFloat = 32
 
     var body: some View {
         GeometryReader { g in
-            let anchor = g.size.height * 0.22
+            let anchor: CGFloat = 64
             let focus = max(active, 0)
             let base = anchor - top(of: focus) + (browsing ? manual + drag : 0)
             ZStack(alignment: .topLeading) {
@@ -1629,7 +1629,7 @@ struct AppleLyricsStack: View {
                                    active: i == active, past: i < active)
                         .frame(width: g.size.width - side * 2, alignment: .leading)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[i] = $0 }
-                        .blur(radius: browsing || i == active ? 0 : min(4, CGFloat(abs(d)) * 1.1))
+                        .blur(radius: browsing || i == active ? 0 : min(5, 2.6 + CGFloat(abs(d) - 1) * 0.9))
                         .offset(x: side, y: base + top(of: i))
                         // La cascade : les lignes du dessous partent chacune un peu plus tard.
                         .animation(browsing ? nil : .spring(response: 0.62, dampingFraction: 0.86)
@@ -1641,7 +1641,7 @@ struct AppleLyricsStack: View {
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
             .clipped()
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08),
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.05),
                                          .init(color: .black, location: 0.86), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
             .contentShape(Rectangle())

@@ -16,7 +16,8 @@ struct RootView: View {
         // Refonte : un lecteur simple (Bibliothèque, Playlists, lecteur classique), sans Liquid Glass.
         // Le reste de l'app reviendra fonctionnalité par fonctionnalité.
         // Nouvelle interface : ciel nuageux, titres chromés, boîtiers de CD.
-        PlatineRoot()
+        // Platine 17 : l'interface d'Apple Music, sans animation de lancement.
+        AMRoot()
         .sheet(item: $ui.editing) { target in
             ArtworkEditor(trackID: target.id)
         }

@@ -57,7 +57,9 @@ struct SimpleEditSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .platineThemed()
+        .background(Color(white: 0.11).ignoresSafeArea())
+        .presentationBackground(Color(white: 0.11))
+        .preferredColorScheme(.dark)
         .presentationCornerRadius(12)
         .onAppear(perform: load)
         .photosPicker(isPresented: $showPhotos, selection: $pickerItem, matching: .any(of: [.images, .videos]))
