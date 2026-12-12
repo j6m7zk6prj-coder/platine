@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -100,6 +100,66 @@ jobs:
           body: Téléchargez **Platine.ipa** ci-dessous, puis installez-le avec iLoader.
           make_latest: false
           files: Platine.ipa
+
+      - name: Compiler pour le simulateur
+        continue-on-error: true
+        id: simbuild
+        run: |
+          set -o pipefail
+          xcodebuild -project Platine.xcodeproj -target Platine -configuration Debug -sdk iphonesimulator \
+            -arch arm64 SYMROOT="$PWD/simbuild" CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || (grep -n "error:" sim.log | head -30; exit 1)
+
+      - name: Captures d'écran (simulateur iPhone 13, 390 × 844)
+        if: steps.simbuild.outcome == 'success'
+        continue-on-error: true
+        run: |
+          RT=$(xcrun simctl list runtimes -j | python3 -c "
+          import json,sys
+          r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]
+          print(sorted(r,key=lambda x:x['version'])[-1]['identifier'])")
+          UDID=$(xcrun simctl create P13 com.apple.CoreSimulator.SimDeviceType.iPhone-13 "$RT" 2>/dev/null || true)
+          if [ -z "$UDID" ]; then
+            UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          c=[x for k,v in d.items() if 'iOS' in k for x in v]
+          p=[x for x in c if x['name'].startswith('iPhone 17') and 'Pro' not in x['name']] or [x for x in c if x['name'].startswith('iPhone')]
+          print(p[-1]['udid'])")
+          fi
+          echo "Simulateur : $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl status_bar "$UDID" override --time 15:31 --batteryState charging --batteryLevel 74 --cellularBars 3 --wifiBars 3
+          xcrun simctl install "$UDID" simbuild/Debug-iphonesimulator/Platine.app
+          mkdir -p shots
+          shot () {
+            xcrun simctl terminate "$UDID" com.platine.player 2>/dev/null || true
+            xcrun simctl launch "$UDID" com.platine.player -demo "${@:2}"
+            sleep 9
+            xcrun simctl io "$UDID" screenshot "shots/$1.png"
+          }
+          shot 01-lecteur-anime -screen player -motion
+          shot 02-lecteur -screen player
+          shot 03-paroles -screen lyrics -motion
+          shot 04-a-suivre -screen queue -motion
+          shot 05-album-anime -screen album -motion
+          shot 06-album -screen album
+          shot 07-accueil -screen home
+          shot 08-bibliotheque -screen library
+          shot 09-recherche -screen search
+          ls -la shots
+
+      - name: Envoyer les captures (branche screenshots)
+        if: steps.simbuild.outcome == 'success'
+        continue-on-error: true
+        run: |
+          [ -d shots ] || exit 0
+          cd shots
+          git init -q -b screenshots
+          git -c user.name=ci -c user.email=ci@example.com add -A
+          git -c user.name=ci -c user.email=ci@example.com commit -qm "Captures $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screenshots
 
       - uses: actions/upload-artifact@v4
         continue-on-error: true

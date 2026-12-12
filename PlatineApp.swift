@@ -10,6 +10,7 @@ struct PlatineApp: App {
     init() {
         let s = AppSettings()
         let lib = Library()
+        if DemoMode.active { lib.installDemo() }
         _settings = State(initialValue: s)
         _library = State(initialValue: lib)
         _player = State(initialValue: Player(library: lib, settings: s))

@@ -59,11 +59,13 @@ private func ascent(_ size: CGFloat) -> CGFloat { size * 0.952 }
 
 struct AMPlayer: View {
     enum Mode { case art, lyrics, queue }
+    /// Mode à l'ouverture (utilisé par le mode démo).
+    nonisolated(unsafe) static var initialMode: Mode = .art
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
-    @State private var mode: Mode = .art
+    @State private var mode: Mode = AMPlayer.initialMode
     @State private var volume = VolumeModel()
     @State private var editing = false
     @State private var pull: CGFloat = 0

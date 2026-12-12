@@ -1390,3 +1390,101 @@ final class Library {
         try? data.write(to: Self.playlistsURL, options: .atomic)
     }
 }
+
+// MARK: Mode démo (captures automatiques dans le simulateur)
+
+/// Lancé avec `-demo`, Platine remplace sa bibliothèque par un album de test (son généré,
+/// pochette de calibration, paroles synchronisées) pour que GitHub puisse photographier chaque écran.
+enum DemoMode {
+    static let args = ProcessInfo.processInfo.arguments
+    static var active: Bool { args.contains("-demo") }
+    /// Écran à ouvrir : home, library, search, album, player, lyrics, queue.
+    static var screen: String {
+        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count { return args[i + 1] }
+        return "home"
+    }
+}
+
+extension Library {
+    func installDemo() {
+        tracks.removeAll()
+        let fm = FileManager.default
+        try? fm.createDirectory(at: Self.musicDir, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: Self.artDir, withIntermediateDirectories: true)
+        // Son : 197 s de silence (WAV 8 kHz mono), comme « Alpha » (1:41 / −1:36).
+        let audioName = "demo-audio.wav"
+        let audioURL = Self.musicDir.appendingPathComponent(audioName)
+        if !fm.fileExists(atPath: audioURL.path) { try? Self.silentWAV(seconds: 197).write(to: audioURL) }
+        // Pochette de calibration : fond sombre, silhouette claire à droite, repères tous les 10 %.
+        let artName = "demo-cover.jpg"
+        let artURL = Self.artDir.appendingPathComponent(artName)
+        if !fm.fileExists(atPath: artURL.path) { try? Self.calibrationCover().jpegData(compressionQuality: 0.92)?.write(to: artURL) }
+        let titles = ["Alpha", "Chemin de diamant", "C63", "Oméga", "Pyramide (feat. Damso)", "6 étoiles", "Industry Plant"]
+        let lrc = """
+        [00:00.00]Une première ligne qui ouvre le morceau
+        [00:20.00]On avance doucement dans la nuit
+        [00:50.00]Et les ombres sont plus longues sous la lune, près du quai
+        [01:12.00]J'entends l'écho, j'écoute les pas
+        [01:30.00]Toujours la même route, mais j'ai changé de voie
+        [01:50.00]Dernière ligne avant le refrain
+        """
+        var list: [Track] = []
+        for (i, title) in titles.enumerated() {
+            var t = Track(title: title, artist: "Werenoi", album: "Pyramide 2", trackNumber: i + 1, year: 2024,
+                          duration: 197, audioFile: audioName, embeddedArtwork: artName, lyrics: i == 0 ? lrc : nil)
+            t.explicit = true
+            t.addedAt = Date().addingTimeInterval(Double(-i))
+            if DemoMode.args.contains("-motion") {
+                t.motionArtwork = artName
+                t.motionKind = .image
+            }
+            list.append(t)
+        }
+        tracks = list
+    }
+
+    private static func silentWAV(seconds: Int) -> Data {
+        let rate = 8000, samples = rate * seconds
+        var d = Data()
+        func u32(_ v: Int) { var x = UInt32(v).littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        func u16(_ v: Int) { var x = UInt16(v).littleEndian; d.append(Data(bytes: &x, count: 2)) }
+        d.append("RIFF".data(using: .ascii)!); u32(36 + samples * 2); d.append("WAVE".data(using: .ascii)!)
+        d.append("fmt ".data(using: .ascii)!); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16)
+        d.append("data".data(using: .ascii)!); u32(samples * 2)
+        d.append(Data(count: samples * 2))
+        return d
+    }
+
+    private static func calibrationCover() -> UIImage {
+        let s: CGFloat = 1200
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: s, height: s), format: format).image { ctx in
+            let c = ctx.cgContext
+            UIColor(white: 0.03, alpha: 1).setFill()
+            c.fill(CGRect(x: 0, y: 0, width: s, height: s))
+            // Silhouettes sombres (comme les capuches)
+            UIColor(red: 0.09, green: 0.1, blue: 0.13, alpha: 1).setFill()
+            for (x, y, r) in [(0.18, 0.55, 0.16), (0.35, 0.35, 0.14), (0.5, 0.2, 0.12), (0.28, 0.12, 0.1)] {
+                c.fillEllipse(in: CGRect(x: (x - r) * s, y: (y - r) * s, width: 2 * r * s, height: 2.6 * r * s))
+            }
+            // Personnage clair : tête et buste
+            UIColor(white: 0.55, alpha: 1).setFill()
+            c.fill(CGRect(x: 0.46 * s, y: 0.72 * s, width: 0.44 * s, height: 0.28 * s))
+            UIColor(white: 0.25, alpha: 1).setFill()
+            c.fillEllipse(in: CGRect(x: 0.56 * s, y: 0.52 * s, width: 0.22 * s, height: 0.24 * s))
+            // Repères : lignes tous les 10 %, bords marqués
+            UIColor(red: 1, green: 0.2, blue: 0.2, alpha: 0.55).setStroke()
+            c.setLineWidth(3)
+            for k in 1..<10 {
+                let p = CGFloat(k) / 10 * s
+                c.move(to: CGPoint(x: p, y: 0)); c.addLine(to: CGPoint(x: p, y: s))
+                c.move(to: CGPoint(x: 0, y: p)); c.addLine(to: CGPoint(x: s, y: p))
+            }
+            c.strokePath()
+            UIColor.yellow.setStroke()
+            c.setLineWidth(8)
+            c.stroke(CGRect(x: 4, y: 4, width: s - 8, height: s - 8))
+        }
+    }
+}

@@ -100,6 +100,32 @@ struct AMRoot: View {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
             .environment(router)
+            .task { await openDemoScreen() }
+    }
+
+    /// Mode démo : ouvre directement l'écran demandé (captures automatiques).
+    private func openDemoScreen() async {
+        guard DemoMode.active else { return }
+        try? await Task.sleep(for: .milliseconds(600))
+        let ids = library.tracks.map(\.id)
+        let album = library.albums.first?.id
+        switch DemoMode.screen {
+        case "library": router.tab = 1
+        case "search": router.tab = 2
+        case "album":
+            router.tab = 1
+            if let album { router.paths[1] = [.album(album)] }
+        case "player", "lyrics", "queue":
+            SimpleSource.set("Pyramide 2")
+            player.play(ids: ids, shuffled: DemoMode.screen == "queue")
+            if DemoMode.screen == "queue", let first = ids.first { player.play(ids: ids, startAt: first, shuffled: true) }
+            try? await Task.sleep(for: .milliseconds(500))
+            player.seek(to: DemoMode.screen == "lyrics" ? 54 : 101)
+            AMPlayer.initialMode = DemoMode.screen == "lyrics" ? .lyrics : (DemoMode.screen == "queue" ? .queue : .art)
+            router.showPlayer = true
+        default:
+            if let first = ids.first { player.play(ids: ids, startAt: first, shuffled: false); player.pause() }
+        }
     }
 
     private func stack<Content: View>(_ i: Int, @ViewBuilder _ root: () -> Content) -> some View {
