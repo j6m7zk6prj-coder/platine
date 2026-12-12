@@ -186,21 +186,11 @@ struct AMPlayer: View {
         ZStack(alignment: .top) {
             AMArtBackground(track: t)
             if moving {
-                // Pochette animée en plein haut : nette jusqu'à 78 %, puis floutée et fondue jusqu'à 93 %.
-                ArtworkView(track: t, animated: true, cornerRadius: 0, bordered: false)
-                    .frame(width: artBottom, height: artBottom)
-                    .frame(width: W, height: artBottom)
-                    .clipped()
-                    .overlay {
-                        Rectangle().fill(.ultraThinMaterial)
-                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.72), .init(color: .black, location: 0.9)],
-                                                 startPoint: .top, endPoint: .bottom))
-                    }
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.78), .init(color: .clear, location: 0.93)],
-                                         startPoint: .top, endPoint: .bottom))
+                // Mesuré sur les captures : la pochette fait 1,1 × la largeur (430 pt), son haut est à 45 pt ;
+                // ses bords sont projetés au-dessus et en dessous.
+                AMProjectedArt(track: t, animated: true, size: W * 1.103, top: 45 + (artBottom - 560), width: W, below: 140)
                     .opacity(mode == .art ? 1 : 0)
                     .animation(.easeInOut(duration: 0.4), value: mode == .art)
-                    .accessibilityHidden(true)
             }
         }
     }
@@ -602,5 +592,77 @@ struct AMQueue: View {
                 }
             }
         }
+    }
+}
+
+// MARK: Pochette « projetée » (comme Apple Music et l'écran verrouillé)
+
+/// Les dernières (ou premières) lignes de pixels de la pochette, pour les étirer en traînées.
+@MainActor
+enum AMStrip {
+    private static var cache: [String: UIImage] = [:]
+
+    static func strip(_ img: UIImage, key: String, top: Bool) -> UIImage? {
+        let k = key + (top ? "-t" : "-b")
+        if let c = cache[k] { return c }
+        guard let cg = img.cgImage else { return nil }
+        let rows = max(2, Int(Double(cg.height) * 0.012))
+        let y = top ? 0 : cg.height - rows
+        guard let part = cg.cropping(to: CGRect(x: 0, y: y, width: cg.width, height: rows)) else { return nil }
+        let out = UIImage(cgImage: part, scale: img.scale, orientation: img.imageOrientation)
+        cache[k] = out
+        return out
+    }
+}
+
+/// La pochette (animée ou non) de côté `size`, posée à `top`, centrée sur la largeur `width`.
+/// Au-dessus et en dessous, ses bords sont étirés en traînées floues qui se fondent dans le fond :
+/// c'est la « projection » d'Apple Music, pas un simple flou.
+struct AMProjectedArt: View {
+    let track: Track?
+    var animated: Bool
+    let size: CGFloat
+    let top: CGFloat
+    let width: CGFloat
+    var below: CGFloat = 150
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        let still = track.flatMap { library.image(for: $0) ?? library.thumbnail(for: $0) }
+        let key = track?.id.uuidString ?? ""
+        ZStack(alignment: .top) {
+            if let still, top > 0, let s = AMStrip.strip(still, key: key, top: true) {
+                Image(uiImage: s).resizable()
+                    .frame(width: size, height: top + 8)
+                    .blur(radius: 6, opaque: false)
+                    .offset(y: -2)
+            }
+            if let still, let s = AMStrip.strip(still, key: key, top: false) {
+                Image(uiImage: s).resizable()
+                    .frame(width: size, height: below)
+                    .blur(radius: 9, opaque: false)
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.55), location: 0.35),
+                                                 .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .offset(y: top + size - 10)
+            }
+            ArtworkView(track: track, animated: animated, cornerRadius: 0, bordered: false)
+                .frame(width: size, height: size)
+                .overlay {
+                    // Le bas de la pochette se floute un peu avant de partir en traînées.
+                    if let still {
+                        Image(uiImage: still).resizable().scaledToFill()
+                            .frame(width: size, height: size).clipped()
+                            .blur(radius: 8, opaque: true)
+                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.8), .init(color: .black, location: 1)],
+                                                 startPoint: .top, endPoint: .bottom))
+                    }
+                }
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.9), .init(color: .black.opacity(0), location: 1.0)],
+                                     startPoint: .top, endPoint: .bottom))
+                .offset(y: top)
+        }
+        .frame(width: width, height: top + size + below, alignment: .top)
+        .clipped()
+        .accessibilityHidden(true)
     }
 }

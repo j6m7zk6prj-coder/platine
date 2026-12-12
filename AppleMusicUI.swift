@@ -584,7 +584,7 @@ struct AMSongRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             AMTrackMenu(track: track, editing: $editing) {
                 Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
                     .frame(width: 32, height: 40)
                     .contentShape(Rectangle())
             }
@@ -717,7 +717,7 @@ struct AMAlbumPage: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: library.audioURL(a.cover)) { Image(systemName: "square.and.arrow.up") }
+                    ShareLink(item: library.audioURL(a.cover)) { Image(systemName: "square.and.arrow.up").foregroundStyle(.white) }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -725,7 +725,7 @@ struct AMAlbumPage: View {
                         Button("Lire plus tard", systemImage: "text.append") { player.playLater(ids) }
                         Divider()
                         Button("Modifier l’album", systemImage: "pencil") { editing = true }
-                    } label: { Image(systemName: "ellipsis") }
+                    } label: { Image(systemName: "ellipsis").foregroundStyle(.white) }
                 }
             }
             .sheet(isPresented: $editing) {
@@ -744,17 +744,7 @@ struct AMAlbumPage: View {
         let h: CGFloat = 440 + (AMScreen.safeTop - 47)
         return ZStack(alignment: .top) {
             AM.albumBackground
-            ArtworkView(track: a.cover, animated: true, cornerRadius: 0, bordered: false)
-                .frame(width: h, height: h)
-                .frame(width: w, height: h)
-                .clipped()
-                .overlay {
-                    Rectangle().fill(.ultraThinMaterial)
-                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0.68), .init(color: .black, location: 0.92)],
-                                             startPoint: .top, endPoint: .bottom))
-                }
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0.75), .init(color: .clear, location: 0.98)],
-                                     startPoint: .top, endPoint: .bottom))
+            AMProjectedArt(track: a.cover, animated: true, size: w * 1.103, top: 65 + (AMScreen.safeTop - 47), width: w, below: 120)
             titleStack(a, artistColor: .white)
                 .padding(.top, h - 440 + 412.3 - 22 * 0.952)
         }
@@ -779,12 +769,10 @@ struct AMAlbumPage: View {
             Text(a.title).font(.system(size: 22, weight: .bold)).multilineTextAlignment(.center).lineLimit(2)
             Text(a.artist.isEmpty ? "Artiste inconnu" : a.artist).font(.system(size: 22)).foregroundStyle(artistColor)
                 .padding(.top, 2.2)
-            if !parts.isEmpty {
-                Text(parts.joined(separator: " · "))
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.64))
-                    .padding(.top, 3)
-            }
+            Text(parts.isEmpty ? " " : parts.joined(separator: " · "))
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.64))
+                .padding(.top, 3)
         }
         .padding(.horizontal, 30)
     }
@@ -1075,7 +1063,7 @@ struct AMSettings: View {
 
 struct AMArtBackground: View {
     let track: Track?
-    var dim: Double = 0.35
+    var dim: Double = 0
     @Environment(Library.self) private var library
 
     var body: some View {
@@ -1084,7 +1072,7 @@ struct AMArtBackground: View {
             TimelineView(.animation(minimumInterval: 1 / 20)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 ZStack {
-                    Color(white: 0.12)
+                    Color(red: 31 / 255, green: 34 / 255, blue: 37 / 255)
                     if let track, let img = library.thumbnail(for: track) ?? library.image(for: track) {
                         Image(uiImage: img).resizable().scaledToFill()
                             .frame(width: side * 1.3, height: side * 1.3)
@@ -1096,6 +1084,10 @@ struct AMArtBackground: View {
                             .offset(x: cos(t / 7) * side * 0.12, y: sin(t / 8) * side * 0.14)
                             .opacity(0.7)
                     }
+                }
+                .opacity(1)
+                .overlay {
+                    Color(red: 31 / 255, green: 34 / 255, blue: 37 / 255).opacity(0.75)
                 }
                 .frame(width: g.size.width, height: g.size.height)
                 .blur(radius: 80)
