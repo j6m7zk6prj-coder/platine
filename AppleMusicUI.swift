@@ -263,9 +263,9 @@ struct AMHome: View {
                         .padding(.top, 120)
                 } else {
                     if !recent.isEmpty { albumShelf("Écoutés récemment", recent) }
-                    albumShelf("Ajoutés récemment", Array(library.recentlyAdded.prefix(12)))
+                    if !library.recentlyAdded.isEmpty { albumShelf("Ajoutés récemment", Array(library.recentlyAdded.prefix(12))) }
                     if !library.favorites.isEmpty { songsShelf("Tes favoris", Array(library.favorites.prefix(12))) }
-                    songsShelf("À réécouter", Array(library.recentlyPlayed.prefix(12)))
+                    if !library.recentlyPlayed.isEmpty { songsShelf("À réécouter", Array(library.recentlyPlayed.prefix(12))) }
                 }
             }
             .padding(.bottom, 30)
