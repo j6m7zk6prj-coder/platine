@@ -13,6 +13,10 @@ import Combine
 enum AM {
     /// Le rouge d'Apple Music.
     static let red = Color(red: 0.98, green: 0.18, blue: 0.28)
+    /// Couleur d'accent relevée sur les captures (onglet actif, artiste) : le bleu système.
+    static let accent = Color(red: 0.04, green: 0.52, blue: 1.0)
+    /// Fond sous la pochette d'un album (19/255).
+    static let albumBackground = Color(white: 19 / 255)
     static let secondary = Color.white.opacity(0.55)
     static let separator = Color.white.opacity(0.14)
     static let rowArt: CGFloat = 48
@@ -40,7 +44,7 @@ struct AMTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(text).font(font).lineLimit(1)
-            if explicit { AMExplicit(size: badge) }
+            if explicit { AMExplicitBadge(side: badge) }
         }
     }
 }
@@ -83,7 +87,7 @@ struct AMRoot: View {
 
     var body: some View {
         tabs
-            .tint(AM.red)
+            .tint(AM.accent)
             .preferredColorScheme(.dark)
             .fullScreenCover(isPresented: $router.showPlayer) {
                 AMPlayer()
@@ -178,26 +182,30 @@ struct AMMiniPlayer: View {
 
     var body: some View {
         let t = player.currentID.flatMap { library.track($0) }
-        HStack(spacing: 10) {
-            ArtworkView(track: t, animated: false, small: true, cornerRadius: 6, bordered: false)
-                .frame(width: 32, height: 32)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        HStack(spacing: 9) {
+            ArtworkView(track: t, animated: false, small: true, cornerRadius: 5, bordered: false)
+                .frame(width: 30, height: 30)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .zoomSource("amNowPlaying", in: zoom)
             VStack(alignment: .leading, spacing: 0) {
-                Text(t?.title ?? "Pas de lecture en cours").font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                if let t { Text(t.displayArtist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
+                Text(t?.title ?? "Pas de lecture en cours").font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                if let t { Text(t.displayArtist).font(.system(size: 15)).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button { taps += 1; player.togglePlay() } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 19))
-                    .frame(width: 34, height: 36)
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").resizable().scaledToFit()
+                    .frame(width: 17, height: 20)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
                     .contentTransition(.symbolEffect(.replace))
             }
             .disabled(t == nil)
             .accessibilityLabel(player.isPlaying ? "Pause" : "Lecture")
             Button { taps += 1; player.next() } label: {
-                Image(systemName: "forward.fill").font(.system(size: 17)).frame(width: 32, height: 36)
+                Image(systemName: "forward.fill").resizable().scaledToFit()
+                    .frame(width: 25, height: 14)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
             }
             .disabled(t == nil)
             .accessibilityLabel("Suivant")
@@ -205,7 +213,7 @@ struct AMMiniPlayer: View {
         .foregroundStyle(.primary)
         .buttonStyle(.plain)
         .padding(.leading, 8)
-        .padding(.trailing, 10)
+        .padding(.trailing, 6)
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .sensoryFeedback(.impact(weight: .light), trigger: taps)
@@ -387,7 +395,7 @@ struct AMLibrary: View {
         NavigationLink(value: route) {
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
-                    Image(systemName: icon).font(.system(size: 21)).foregroundStyle(AM.red).frame(width: 30)
+                    Image(systemName: icon).font(.system(size: 21)).foregroundStyle(AM.accent).frame(width: 30)
                     Text(title).font(.system(size: 21))
                     Spacer()
                     Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.tertiary)
@@ -458,9 +466,9 @@ struct AMPlaylistsList: View {
         List {
             Button { naming = true } label: {
                 HStack(spacing: 14) {
-                    Image(systemName: "plus").font(.system(size: 22)).foregroundStyle(AM.red)
+                    Image(systemName: "plus").font(.system(size: 22)).foregroundStyle(AM.accent)
                         .frame(width: 56, height: 56).background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                    Text("Nouvelle playlist…").font(.system(size: 17)).foregroundStyle(AM.red)
+                    Text("Nouvelle playlist…").font(.system(size: 17)).foregroundStyle(AM.accent)
                 }
             }
             .listRowBackground(Color.clear)
@@ -525,7 +533,7 @@ struct AMPlayButtons: View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(AM.red)
+                .foregroundStyle(AM.accent)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
                 .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -549,26 +557,26 @@ struct AMSongRow: View {
 
     var body: some View {
         let current = player.currentID == track.id
-        HStack(spacing: 12) {
+        HStack(spacing: number != nil ? 11 : 12) {
             if let number {
                 Group {
                     if current {
                         Image(systemName: "waveform").symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
-                            .foregroundStyle(AM.red)
+                            .foregroundStyle(AM.accent)
                     } else {
-                        Text("\(number)").foregroundStyle(AM.secondary)
+                        Text("\(number)").foregroundStyle(.white.opacity(0.51))
                     }
                 }
-                .font(.system(size: 15))
-                .frame(width: 22, alignment: .center)
+                .font(.system(size: 16))
+                .frame(width: 21, alignment: .center)
             } else if showArt {
                 ArtworkView(track: track, animated: false, small: true, cornerRadius: 5, bordered: false)
                     .frame(width: AM.rowArt, height: AM.rowArt)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 1) {
-                AMTitle(text: track.title, explicit: track.explicit)
-                    .foregroundStyle(current && number == nil ? AM.red : .primary)
+                AMTitle(text: track.title, explicit: track.explicit, font: .system(size: number != nil ? 16 : 17))
+                    .foregroundStyle(current && number == nil ? AM.accent : .primary)
                 if showArtist {
                     Text(track.displayArtist).font(.system(size: 13)).foregroundStyle(AM.secondary).lineLimit(1)
                 }
@@ -581,8 +589,8 @@ struct AMSongRow: View {
                     .contentShape(Rectangle())
             }
         }
-        .frame(minHeight: 56)
-        .overlay(alignment: .bottom) { AM.separator.frame(height: 0.5).padding(.leading, number != nil ? 34 : (showArt ? AM.rowArt + 12 : 0)) }
+        .frame(minHeight: number != nil ? 54 : 56)
+        .overlay(alignment: .bottom) { Color.white.opacity(0.1).frame(height: 1 / 3).padding(.leading, number != nil ? 32 : (showArt ? AM.rowArt + 12 : 0)) }
         .contentShape(Rectangle())
         .onTapGesture {
             if !source.isEmpty { SimpleSource.set(source) }
@@ -688,22 +696,23 @@ struct AMAlbumPage: View {
                     } else {
                         staticHeader(a)
                     }
-                    buttons(a, ids: ids).padding(.top, 14)
+                    buttons(a, ids: ids).padding(.top, 15.5)
                     VStack(spacing: 0) {
                         ForEach(Array(a.tracks.enumerated()), id: \.element.id) { i, t in
                             AMSongRow(track: t, queue: ids, source: a.title,
                                       number: t.trackNumber > 0 ? t.trackNumber : i + 1, showArtist: t.artist != a.artist)
                         }
                     }
+                    .overlay(alignment: .top) { Color.white.opacity(0.1).frame(height: 1 / 3) }
                     .padding(.horizontal, 20)
-                    .padding(.top, 22)
+                    .padding(.top, 34)
                     footer(a).padding(.horizontal, 20).padding(.top, 16)
                 }
                 .padding(.bottom, 40)
             }
             .amScrollOffset { scrolled = $0 }
             .ignoresSafeArea(edges: moving ? .top : [])
-            .background { if moving { AMArtBackground(track: a.cover, dim: 0.55).ignoresSafeArea() } }
+            .background { AM.albumBackground.ignoresSafeArea() }
             .navigationTitle(scrolled > (moving ? 380 : 330) ? a.title : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -727,58 +736,71 @@ struct AMAlbumPage: View {
         }
     }
 
-    /// Pochette animée : toute la largeur, jusqu'en haut, floutée et fondue en bas (comme Apple Music).
+    /// Pochette animée (mesures Apple Music) : 440 pt de haut depuis le haut de l'écran, nette jusqu'à 75 %,
+    /// puis floutée et fondue dans le fond (19/255). Titre 22 pt gras (ligne de base 412), artiste 22 pt,
+    /// genre · année 11,5 pt à 64 %, boutons de 48 pt centrés à 502.
     private func motionHeader(_ a: AlbumInfo) -> some View {
         let w = UIScreen.main.bounds.width
-        let h = w * 1.16
-        return ZStack(alignment: .bottom) {
+        let h: CGFloat = 440 + (AMScreen.safeTop - 47)
+        return ZStack(alignment: .top) {
+            AM.albumBackground
             ArtworkView(track: a.cover, animated: true, cornerRadius: 0, bordered: false)
                 .frame(width: h, height: h)
                 .frame(width: w, height: h)
                 .clipped()
-                .overlay { AMBottomBlur(start: 0.62) }
-            VStack(spacing: 2) {
-                Text(a.title).font(.system(size: 20, weight: .bold)).multilineTextAlignment(.center)
-                Text(a.artist.isEmpty ? "Artiste inconnu" : a.artist).font(.system(size: 20))
-                metaLine(a).padding(.top, 2)
-            }
-            .padding(.horizontal, 30)
-            .padding(.bottom, 4)
+                .overlay {
+                    Rectangle().fill(.ultraThinMaterial)
+                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0.68), .init(color: .black, location: 0.92)],
+                                             startPoint: .top, endPoint: .bottom))
+                }
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.75), .init(color: .clear, location: 0.98)],
+                                     startPoint: .top, endPoint: .bottom))
+            titleStack(a, artistColor: .white)
+                .padding(.top, h - 440 + 412.3 - 22 * 0.952)
         }
-        .frame(width: w, height: h)
+        .frame(width: w)
     }
 
     private func staticHeader(_ a: AlbumInfo) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
             ArtworkView(track: a.cover, animated: false, cornerRadius: 10, bordered: false)
-                .frame(width: 266, height: 266)
+                .frame(width: 270, height: 270)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
-            Text(a.title).font(.system(size: 20, weight: .bold)).multilineTextAlignment(.center)
-            Text(a.artist.isEmpty ? "Artiste inconnu" : a.artist).font(.system(size: 20)).foregroundStyle(AM.red)
-            metaLine(a).padding(.top, 2)
+                .padding(.top, 10)
+                .padding(.bottom, 18)
+            titleStack(a, artistColor: AM.accent)
+        }
+    }
+
+    private func titleStack(_ a: AlbumInfo, artistColor: Color) -> some View {
+        let parts = [AlbumGenres.genre(a.id), a.year > 0 ? String(a.year) : nil].compactMap { $0 }
+        return VStack(spacing: 0) {
+            Text(a.title).font(.system(size: 22, weight: .bold)).multilineTextAlignment(.center).lineLimit(2)
+            Text(a.artist.isEmpty ? "Artiste inconnu" : a.artist).font(.system(size: 22)).foregroundStyle(artistColor)
+                .padding(.top, 2.2)
+            if !parts.isEmpty {
+                Text(parts.joined(separator: " · "))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.64))
+                    .padding(.top, 3)
+            }
         }
         .padding(.horizontal, 30)
     }
 
-    private func metaLine(_ a: AlbumInfo) -> some View {
-        let parts = [AlbumGenres.genre(a.id), a.year > 0 ? String(a.year) : nil].compactMap { $0 }
-        return Text(parts.joined(separator: " · "))
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.6))
-    }
-
+    /// Aléatoire (rond 48), Lire (capsule blanche 160 × 48), + (rond 48), écarts de 14.
     private func buttons(_ a: AlbumInfo, ids: [UUID]) -> some View {
-        HStack(spacing: 22) {
+        HStack(spacing: 14) {
             circle("shuffle", "Aléatoire") { SimpleSource.set(a.title); player.play(ids: ids, shuffled: true) }
             Button { SimpleSource.set(a.title); player.play(ids: ids, shuffled: false) } label: {
-                Label("Lire", systemImage: "play.fill")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .frame(width: 116, height: 44)
-                    .background(.white, in: Capsule())
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill").font(.system(size: 16))
+                    Text("Lire").font(.system(size: 18, weight: .semibold))
+                }
+                .foregroundStyle(.black)
+                .frame(width: 160, height: 48)
+                .background(.white, in: Capsule())
             }
             .buttonStyle(.plain)
             circle("plus", "Lire plus tard") { player.playLater(ids); SimpleFeedback.shared.show("Lu plus tard") }
@@ -787,8 +809,9 @@ struct AMAlbumPage: View {
 
     private func circle(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
-                .frame(width: 44, height: 44)
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 48, height: 48)
+                .background(Color.white.opacity(0.055), in: Circle())
                 .platineGlass(Circle())
         }
         .buttonStyle(.plain)
@@ -1082,481 +1105,6 @@ struct AMArtBackground: View {
         }
         .clipped()
         .accessibilityHidden(true)
-    }
-}
-
-// MARK: Lecteur plein écran
-
-struct AMPlayer: View {
-    enum Mode { case art, lyrics, queue }
-    @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
-    @Environment(AppSettings.self) private var settings
-    @Environment(\.dismiss) private var dismiss
-    @State private var mode: Mode = .art
-    @State private var volume = VolumeModel()
-    @State private var editing = false
-    @State private var pull: CGFloat = 0
-    @Namespace private var ns
-
-    var body: some View {
-        let t = player.currentID.flatMap { library.track($0) }
-        let moving = t.flatMap { settings.animatedArtwork ? library.motion($0) : nil } != nil
-        let fullBleed = moving && mode == .art
-        VStack(spacing: 0) {
-            // Poignée
-            Capsule().fill(.white.opacity(0.35)).frame(width: 60, height: 5)
-                .frame(maxWidth: .infinity).frame(height: 30)
-                .contentShape(Rectangle())
-                .onTapGesture { dismiss() }
-            switch mode {
-            case .art:
-                if fullBleed {
-                    Spacer(minLength: 0)
-                } else {
-                    Spacer(minLength: 0)
-                    bigArt(t)
-                    Spacer(minLength: 0)
-                }
-                titleRow(t).padding(.top, fullBleed ? 0 : 6)
-            case .lyrics:
-                compactHeader(t).padding(.top, 14)
-                if let t {
-                    ZStack(alignment: .bottomTrailing) {
-                        SimpleLyrics(track: t)
-                        AMSingButton().padding(.trailing, 32).padding(.bottom, 8)
-                    }
-                    .transition(.opacity)
-                } else { Spacer() }
-            case .queue:
-                compactHeader(t).padding(.top, 14)
-                AMQueue().transition(.opacity)
-            }
-            AMScrubber().padding(.horizontal, 32).padding(.top, mode == .art ? 26 : 8)
-            controls.padding(.top, 16)
-            AMVolume(model: volume).padding(.horizontal, 32).padding(.top, 24)
-            bottomRow.padding(.top, 22)
-            AMRouteName().padding(.top, 2).padding(.bottom, 4)
-        }
-        .foregroundStyle(.white)
-        .background(alignment: .topLeading) {
-            HiddenVolumeView(model: volume)
-                .frame(width: 1, height: 1).clipped().opacity(0.001).offset(x: -50, y: -50)
-                .allowsHitTesting(false).accessibilityHidden(true)
-        }
-        .background(alignment: .top) {
-            ZStack(alignment: .top) {
-                AMArtBackground(track: t)
-                if moving {
-                    // Comme Apple Music : la pochette animée remplit le haut de l'écran, le bas se floute et se fond.
-                    let w = UIScreen.main.bounds.width
-                    let h: CGFloat = 520
-                    ArtworkView(track: t, animated: true, cornerRadius: 0, bordered: false)
-                        .frame(width: h, height: h)
-                        .frame(width: w, height: h)
-                        .clipped()
-                        .overlay { AMBottomBlur(start: 0.66) }
-                        .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
-                                             startPoint: .top, endPoint: .bottom))
-                        .opacity(fullBleed ? 1 : 0)
-                        .animation(.easeInOut(duration: 0.4), value: fullBleed)
-                        .accessibilityHidden(true)
-                }
-            }
-            .ignoresSafeArea()
-        }
-        .offset(y: pull)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 20)
-                .onChanged { v in
-                    if v.translation.height > 0, abs(v.translation.height) > abs(v.translation.width), v.startLocation.y < 200 { pull = v.translation.height }
-                }
-                .onEnded { v in
-                    if pull > 130 || (v.predictedEndTranslation.height > 400 && pull > 40) { dismiss() }
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { pull = 0 }
-                }
-        )
-        .environment(\.colorScheme, .dark)
-        .sheet(isPresented: $editing) { if let t { SimpleEditSheet(target: .track(t.id)) } }
-        .onChange(of: player.currentID) { _, id in if id == nil { dismiss() } }
-    }
-
-    /// Pochette fixe : grande, arrondie, elle rapetisse quand on met en pause.
-    private func bigArt(_ t: Track?) -> some View {
-        ArtworkView(track: t, animated: false, cornerRadius: 10, bordered: false)
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .matchedGeometryEffect(id: "art", in: ns)
-            .shadow(color: .black.opacity(player.isPlaying ? 0.45 : 0.25), radius: player.isPlaying ? 30 : 14, y: player.isPlaying ? 18 : 8)
-            .scaleEffect(player.isPlaying ? 1 : 0.78)
-            .animation(.spring(response: 0.5, dampingFraction: 0.7), value: player.isPlaying)
-            .padding(.horizontal, 32)
-    }
-
-    private func titleRow(_ t: Track?) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
-                AMTitle(text: t?.title ?? "", explicit: t?.explicit ?? false, font: .system(size: 22, weight: .bold), badge: 15)
-                Text(t?.displayArtist ?? "").font(.system(size: 22)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .id(t?.id)
-            .transition(.opacity)
-            moreButton(t)
-        }
-        .padding(.horizontal, 32)
-        .animation(.easeInOut(duration: 0.25), value: t?.id)
-    }
-
-    private func compactHeader(_ t: Track?) -> some View {
-        HStack(spacing: 14) {
-            ArtworkView(track: t, animated: false, small: true, cornerRadius: 8, bordered: false)
-                .frame(width: 72, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .matchedGeometryEffect(id: "art", in: ns)
-                .onTapGesture { withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { mode = .art } }
-            VStack(alignment: .leading, spacing: 1) {
-                AMTitle(text: t?.title ?? "", explicit: t?.explicit ?? false, font: .system(size: 17, weight: .semibold), badge: 13)
-                Text(t?.displayArtist ?? "").font(.system(size: 17)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            moreButton(t)
-        }
-        .padding(.horizontal, 32)
-    }
-
-    @ViewBuilder private func moreButton(_ t: Track?) -> some View {
-        if let t {
-            AMTrackMenu(track: t, editing: $editing, inPlayer: true) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 20, weight: .bold))
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
-            }
-        }
-    }
-
-    private var controls: some View {
-        HStack(spacing: 0) {
-            AMTransport(icon: "backward.fill", size: 34, label: "Précédent") { player.previous() }.frame(maxWidth: .infinity)
-            AMTransport(icon: player.isPlaying ? "pause.fill" : "play.fill", size: 44,
-                        label: player.isPlaying ? "Pause" : "Lecture") { player.togglePlay() }.frame(maxWidth: .infinity)
-            AMTransport(icon: "forward.fill", size: 34, label: "Suivant") { player.next() }.frame(maxWidth: .infinity)
-        }
-        .padding(.horizontal, 32)
-        .frame(height: 64)
-    }
-
-    private var bottomRow: some View {
-        HStack(spacing: 0) {
-            toggle("quote.bubble", on: mode == .lyrics, label: "Paroles") { switchTo(.lyrics) }.frame(maxWidth: .infinity)
-            RoutePicker(tint: UIColor(white: 1, alpha: 0.6)).frame(width: 30, height: 30).frame(width: 44, height: 44)
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("AirPlay")
-            toggle("list.bullet", on: mode == .queue, label: "À suivre") { switchTo(.queue) }
-                .overlay(alignment: .topTrailing) {
-                    if player.shuffle && mode != .queue {
-                        Image(systemName: "shuffle").font(.system(size: 9, weight: .bold))
-                            .frame(width: 18, height: 18)
-                            .background(Color(white: 0.22), in: Circle())
-                            .offset(x: 6, y: -2)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-        }
-        .padding(.horizontal, 32)
-        .buttonStyle(.plain)
-    }
-
-    private func switchTo(_ m: Mode) {
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { mode = mode == m ? .art : m }
-    }
-
-    private func toggle(_ icon: String, on: Bool, label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(on ? Color.black.opacity(0.6) : Color.white.opacity(0.6))
-                .frame(width: 38, height: 38)
-                .background(on ? Color.white.opacity(0.55) : .clear, in: Circle())
-                .frame(width: 44, height: 44)
-        }
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
-/// Le nom de la sortie audio sous les boutons (« AirPods de … »).
-struct AMRouteName: View {
-    @State private var name = AMRouteName.current()
-    var body: some View {
-        Text(name ?? " ")
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.5))
-            .lineLimit(1)
-            .frame(height: 18)
-            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: RunLoop.main)) { _ in
-                name = AMRouteName.current()
-            }
-    }
-    static func current() -> String? {
-        guard let out = AVAudioSession.sharedInstance().currentRoute.outputs.first, out.portType != .builtInSpeaker else { return nil }
-        return out.portName
-    }
-}
-
-/// Bouton du lecteur : grand symbole, un rond apparaît sous le doigt.
-struct AMTransport: View {
-    let icon: String
-    let size: CGFloat
-    let label: String
-    let action: () -> Void
-    @State private var pressed = false
-    @State private var taps = 0
-
-    var body: some View {
-        Image(systemName: icon)
-            .font(.system(size: size))
-            .contentTransition(.symbolEffect(.replace))
-            .frame(width: 80, height: 64)
-            .background(Circle().fill(.white.opacity(pressed ? 0.14 : 0)).frame(width: 72, height: 72))
-            .scaleEffect(pressed ? 0.86 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: pressed)
-            .contentShape(Circle())
-            .onLongPressGesture(minimumDuration: 0, maximumDistance: 40, pressing: { pressed = $0 }) {}
-            .simultaneousGesture(TapGesture().onEnded { taps += 1; action() })
-            .sensoryFeedback(.impact(weight: .light), trigger: taps)
-            .accessibilityElement()
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
-    }
-}
-
-/// La barre d'Apple Music : 7 pt, sans rond, elle grossit quand on la tient.
-struct AMBar: View {
-    var value: Double
-    var height: CGFloat = 7
-    var onChange: (Double) -> Void
-    var onEnd: (Double) -> Void = { _ in }
-    @State private var start: Double?
-    @State private var live: Double?
-
-    var body: some View {
-        GeometryReader { g in
-            let w = max(1, g.size.width)
-            let v = min(1, max(0, live ?? value))
-            let active = live != nil
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.2))
-                Rectangle().fill(.white.opacity(active ? 0.95 : 0.6)).frame(width: w * v)
-            }
-            .frame(height: active ? height * 1.75 : height)
-            .clipShape(Capsule())
-            .scaleEffect(x: active ? 1.04 : 1, y: 1)
-            .frame(maxHeight: .infinity)
-            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: active)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { d in
-                    if start == nil { start = v }
-                    let n = min(1, max(0, (start ?? v) + Double(d.translation.width / w)))
-                    live = n
-                    onChange(n)
-                }
-                .onEnded { _ in
-                    if let l = live { onEnd(l) }
-                    start = nil
-                    live = nil
-                })
-        }
-    }
-}
-
-struct AMScrubber: View {
-    @Environment(Player.self) private var player
-    @State private var dragValue: Double?
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying || dragValue != nil)) { _ in
-            let dur = max(player.duration, 1)
-            let value = dragValue ?? min(player.liveTime, dur)
-            VStack(spacing: 4) {
-                AMBar(value: value / dur,
-                      onChange: { dragValue = $0 * dur },
-                      onEnd: { player.seek(to: $0 * dur); dragValue = nil })
-                    .frame(height: 20)
-                ZStack {
-                    HStack {
-                        Text(formatTime(value))
-                        Spacer()
-                        Text("−" + formatTime(max(0, dur - value)))
-                    }
-                    if let center {
-                        Text(center).font(.system(size: 12, weight: .semibold))
-                    }
-                }
-                .font(.system(size: 12, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(dragValue == nil ? 0.4 : 0.8))
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("Position")
-    }
-
-    private var center: String? {
-        if player.singOn { return "Sing" }
-        if player.effect != .original { return player.effect.title }
-        return nil
-    }
-}
-
-struct AMVolume: View {
-    let model: VolumeModel
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "speaker.fill").font(.system(size: 13))
-            AMBar(value: Double(model.volume), height: 6,
-                  onChange: { v in model.holding = true; model.set(Float(v)) },
-                  onEnd: { _ in model.release() })
-                .frame(height: 24)
-                .animation(model.holding ? nil : .easeOut(duration: 0.25), value: model.volume)
-            Image(systemName: "speaker.wave.3.fill").font(.system(size: 13))
-        }
-        .foregroundStyle(.white.opacity(0.5))
-        .accessibilityElement()
-        .accessibilityLabel("Volume")
-        .accessibilityValue("\(Int(model.volume * 100)) %")
-    }
-}
-
-/// Le bouton « Sing » à droite des paroles : touche pour baisser la voix, glisse pour régler.
-struct AMSingButton: View {
-    @Environment(Player.self) private var player
-    @State private var start: Double?
-
-    var body: some View {
-        let level = player.singOn ? 1 - player.voiceLevel : 0
-        ZStack(alignment: .bottom) {
-            Capsule().fill(Color.white.opacity(0.16))
-            Rectangle().fill(Color.white.opacity(0.4)).frame(height: 78 * level)
-            Image(systemName: "music.mic").font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(player.singOn ? Color.black.opacity(0.7) : Color.white.opacity(0.85))
-                .padding(.bottom, 12)
-        }
-        .frame(width: 38, height: 78)
-        .clipShape(Capsule())
-        .contentShape(Capsule())
-        .onTapGesture { player.setSing(!player.singOn) }
-        .gesture(DragGesture(minimumDistance: 4)
-            .onChanged { v in
-                if !player.singOn { player.setSing(true) }
-                if start == nil { start = player.voiceLevel }
-                player.setVoiceLevel((start ?? 0.12) + Double(v.translation.height / 78))
-            }
-            .onEnded { _ in start = nil })
-        .sensoryFeedback(.selection, trigger: player.singOn)
-        .accessibilityLabel("Sing")
-        .accessibilityAddTraits(player.singOn ? .isSelected : [])
-    }
-}
-
-/// « À suivre » comme Apple Music : 4 boutons, puis « Poursuivre la lecture ».
-struct AMQueue: View {
-    @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
-    @AppStorage(SimpleSource.key) private var source = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 13) {
-                pill("shuffle", on: player.shuffle, label: "Aléatoire") { player.setShuffle(!player.shuffle) }
-                pill(player.repeatMode == .one ? "repeat.1" : "repeat", on: player.repeatMode != .off, label: "Répéter") { player.cycleRepeat() }
-                pill("music.mic", on: player.singOn, label: "Sing") { player.setSing(!player.singOn) }
-                Menu {
-                    Button("Désactivée") { player.setSleepTimer(minutes: nil) }
-                    Button("Fin du morceau") { player.setSleepAtTrackEnd() }
-                    ForEach([15, 30, 45, 60], id: \.self) { m in Button("\(m) minutes") { player.setSleepTimer(minutes: m) } }
-                } label: { pillLabel("moon.zzz", on: player.sleepActive) }
-                .accessibilityLabel("Minuterie")
-            }
-            .padding(.horizontal, 32)
-            .padding(.top, 14)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if !player.upNext.isEmpty {
-                        sectionTitle("À suivre", nil, clear: true)
-                        ForEach(player.upNext, id: \.self) { row($0, upNext: true) }
-                    }
-                    sectionTitle("Poursuivre la lecture", source.isEmpty ? nil : "De \(source)", clear: false)
-                    ForEach(player.upcomingInQueue.map { player.queue[$0] }, id: \.self) { row($0, upNext: false) }
-                }
-                .padding(.horizontal, 32)
-                .padding(.bottom, 16)
-            }
-            .scrollIndicators(.hidden)
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.03),
-                                         .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
-                                 startPoint: .top, endPoint: .bottom))
-        }
-    }
-
-    private func sectionTitle(_ title: String, _ subtitle: String?, clear: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 17, weight: .bold))
-                if let subtitle { Text(subtitle).font(.system(size: 15)).foregroundStyle(.white.opacity(0.5)) }
-            }
-            Spacer()
-            if clear { Button("Effacer") { player.clearUpNext() }.font(.system(size: 15)).foregroundStyle(.white.opacity(0.6)) }
-        }
-        .padding(.top, 18)
-        .padding(.bottom, 6)
-    }
-
-    private func pillLabel(_ icon: String, on: Bool) -> some View {
-        Image(systemName: icon)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(on ? Color.black.opacity(0.65) : Color.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 37)
-            .background(on ? Color.white.opacity(0.55) : Color.white.opacity(0.12), in: Capsule())
-    }
-
-    private func pill(_ icon: String, on: Bool, label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { pillLabel(icon, on: on) }
-            .buttonStyle(.plain)
-            .sensoryFeedback(.selection, trigger: on)
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    @ViewBuilder private func row(_ id: UUID, upNext: Bool) -> some View {
-        if let n = library.track(id) {
-            HStack(spacing: 14) {
-                ArtworkView(track: n, animated: false, small: true, cornerRadius: 6, bordered: false)
-                    .frame(width: AM.rowArt, height: AM.rowArt)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    AMTitle(text: n.title, explicit: n.explicit)
-                    Text(n.displayArtist).font(.system(size: 15)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                }
-                Spacer()
-                Image(systemName: "line.3.horizontal").font(.system(size: 17)).foregroundStyle(.white.opacity(0.35))
-            }
-            .frame(height: 56)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if upNext, let i = player.upNext.firstIndex(of: id) { player.playUpNext(at: i) }
-                else if let i = player.queue.firstIndex(of: id) { player.jump(toQueueIndex: i) }
-            }
-            .contextMenu {
-                if upNext, let i = player.upNext.firstIndex(of: id) {
-                    Button("Retirer", systemImage: "minus.circle", role: .destructive) { player.removeUpNext(at: IndexSet(integer: i)) }
-                }
-            }
-        }
     }
 }
 

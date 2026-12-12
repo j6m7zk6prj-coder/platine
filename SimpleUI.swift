@@ -1344,11 +1344,11 @@ struct SimpleGlowLine: View {
     @Environment(Player.self) private var player
     @State private var height: CGFloat = 0
 
-    private let size: CGFloat = 33
+    private let size: CGFloat = 34
 
     var body: some View {
         label
-            .foregroundStyle(Color.white.opacity(active ? 0.45 : 0.3))
+            .foregroundStyle(Color.white.opacity(active ? 0.38 : 0.22))
             .overlay(alignment: .topLeading) {
                 if active {
                     TimelineView(.animation(paused: !player.isPlaying)) { _ in
@@ -1364,17 +1364,17 @@ struct SimpleGlowLine: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .scaleEffect(active ? 1 : 0.985, anchor: .leading)
+            .scaleEffect(1, anchor: .leading)
             .animation(.spring(response: 0.5, dampingFraction: 0.85), value: active)
             .accessibilityLabel(text)
     }
 
     private var label: some View {
-        Text(text).font(.system(size: size, weight: .bold)).lineSpacing(4)
+        Text(text).font(.system(size: size, weight: .bold)).lineSpacing(2)
     }
 
     private var rows: Int {
-        max(1, Int(((height + 4) / (size * 1.2 + 4)).rounded()))
+        max(1, Int(((height + 2) / (size * 1.193 + 2)).rounded()))
     }
 
     /// Avance lettre par lettre : la progression saute d'une lettre à la suivante, avec un petit fondu.
@@ -1618,7 +1618,7 @@ struct AppleLyricsStack: View {
 
     var body: some View {
         GeometryReader { g in
-            let anchor: CGFloat = 64
+            let anchor: CGFloat = 60.5
             let focus = max(active, 0)
             let base = anchor - top(of: focus) + (browsing ? manual + drag : 0)
             ZStack(alignment: .topLeading) {
@@ -1629,7 +1629,7 @@ struct AppleLyricsStack: View {
                                    active: i == active, past: i < active)
                         .frame(width: g.size.width - side * 2, alignment: .leading)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[i] = $0 }
-                        .blur(radius: browsing || i == active ? 0 : min(5, 2.6 + CGFloat(abs(d) - 1) * 0.9))
+                        .blur(radius: browsing || i == active ? 0 : min(5, 3.5 + CGFloat(abs(d) - 1) * 0.4))
                         .offset(x: side, y: base + top(of: i))
                         // La cascade : les lignes du dessous partent chacune un peu plus tard.
                         .animation(browsing ? nil : .spring(response: 0.62, dampingFraction: 0.86)
