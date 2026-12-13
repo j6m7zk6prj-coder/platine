@@ -1434,12 +1434,55 @@ extension Library {
             t.explicit = true
             t.addedAt = Date().addingTimeInterval(Double(-i))
             if DemoMode.args.contains("-motion") {
-                t.motionArtwork = artName
-                t.motionKind = .image
+                let videoName = "demo-motion.mp4"
+                let videoURL = Self.artDir.appendingPathComponent(videoName)
+                if !fm.fileExists(atPath: videoURL.path) { Self.writeDemoVideo(Self.calibrationCover(), to: videoURL) }
+                if fm.fileExists(atPath: videoURL.path) {
+                    t.motionArtwork = videoName
+                    t.motionKind = .video
+                } else {
+                    t.motionArtwork = artName
+                    t.motionKind = .image
+                }
             }
             list.append(t)
         }
         tracks = list
+    }
+
+    /// Petite vidéo de 3 s (la pochette de test qui zoome doucement) pour essayer la pochette animée.
+    private static func writeDemoVideo(_ image: UIImage, to url: URL) {
+        let side = 720
+        guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: side, AVVideoHeightKey: side])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
+            kCVPixelBufferWidthKey as String: side, kCVPixelBufferHeightKey as String: side])
+        writer.add(input)
+        guard writer.startWriting(), let cg = image.cgImage else { return }
+        writer.startSession(atSourceTime: .zero)
+        let frames = 90
+        for i in 0..<frames {
+            while !input.isReadyForMoreMediaData { usleep(2000) }
+            var pb: CVPixelBuffer?
+            CVPixelBufferCreate(nil, side, side, kCVPixelFormatType_32ARGB, nil, &pb)
+            guard let pb else { continue }
+            CVPixelBufferLockBaseAddress(pb, [])
+            if let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: side, height: side, bitsPerComponent: 8,
+                                   bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) {
+                let z = 1 + 0.04 * sin(Double(i) / Double(frames) * .pi * 2)
+                let w = Double(side) * z
+                ctx.draw(cg, in: CGRect(x: (Double(side) - w) / 2, y: (Double(side) - w) / 2, width: w, height: w))
+            }
+            CVPixelBufferUnlockBaseAddress(pb, [])
+            adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30))
+        }
+        input.markAsFinished()
+        let done = DispatchSemaphore(value: 0)
+        writer.finishWriting { done.signal() }
+        done.wait()
     }
 
     private static func silentWAV(seconds: Int) -> Data {

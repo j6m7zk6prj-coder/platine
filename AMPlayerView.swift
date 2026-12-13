@@ -70,6 +70,8 @@ struct AMPlayer: View {
     @State private var editing = false
     @State private var pull: CGFloat = 0
     @State private var idle = false
+    /// La vidéo et le fond animé arrivent juste après l'ouverture : l'animation d'entrée reste fluide.
+    @State private var appeared = false
     @State private var idleTask: Task<Void, Never>?
     @Namespace private var ns
 
@@ -197,19 +199,27 @@ struct AMPlayer: View {
         .sheet(isPresented: $editing) { if let t = player.currentID.flatMap({ library.track($0) }) { SimpleEditSheet(target: .track(t.id)) } }
         .onChange(of: player.currentID) { _, id in if id == nil { dismiss() } }
         .onChange(of: mode) { _, _ in wake() }
-        .onAppear { wake() }
+        .onAppear {
+            wake()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(550))
+                withAnimation(.easeInOut(duration: 0.35)) { appeared = true }
+            }
+        }
     }
 
     // MARK: Fond
 
     @ViewBuilder private func background(_ t: Track?, moving: Bool, W: CGFloat, artBottom: CGFloat) -> some View {
         ZStack(alignment: .top) {
-            AMFlowingBackground(track: t)
+            if appeared { AMFlowingBackground(track: t).transition(.opacity) } else { AMArtBackground(track: t) }
             if moving {
                 // Mesuré sur les captures : la pochette fait 1,1 × la largeur (430 pt), son haut est à 45 pt ;
                 // ses bords sont projetés au-dessus et en dessous.
-                AMProjectedArt(track: t, animated: true, size: W * 1.103, top: 45 + (artBottom - 560), width: W, below: 140,
-                               fadeStart: 440 + (artBottom - 560), fadeEnd: 525 + (artBottom - 560))
+                // Mesuré sur Apple Music : le bas reste lumineux jusqu'à ~470 pt, puis les traînées
+                // descendent lentement jusqu'à ~700 pt, sur toute la largeur.
+                AMProjectedArt(track: t, animated: appeared, size: W * 1.103, top: 45 + (artBottom - 560), width: W, below: 270,
+                               fadeStart: 470 + (artBottom - 560), fadeEnd: 715 + (artBottom - 560))
                     .opacity(mode == .art ? 1 : 0)
                     .animation(.easeInOut(duration: 0.4), value: mode == .art)
             }
@@ -688,7 +698,9 @@ struct AMProjectedArt: View {
         .frame(width: width, height: total, alignment: .top)
         .clipped()
         .mask(LinearGradient(stops: [.init(color: .black, location: min(1, fadeStart / total)),
-                                     .init(color: .black.opacity(0.45), location: min(1, (fadeStart + (fadeEnd - fadeStart) * 0.45) / total)),
+                                     .init(color: .black.opacity(0.8), location: min(1, (fadeStart + (fadeEnd - fadeStart) * 0.15) / total)),
+                                     .init(color: .black.opacity(0.55), location: min(1, (fadeStart + (fadeEnd - fadeStart) * 0.4) / total)),
+                                     .init(color: .black.opacity(0.25), location: min(1, (fadeStart + (fadeEnd - fadeStart) * 0.7) / total)),
                                      .init(color: .clear, location: min(1, fadeEnd / total))],
                              startPoint: .top, endPoint: .bottom))
         .accessibilityHidden(true)

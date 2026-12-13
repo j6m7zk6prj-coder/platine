@@ -13,6 +13,9 @@ final class AMMotionStageView: UIView {
     private var url: URL?
 
     private let art = AVPlayerLayer()
+    /// La pochette et son bas flouté, dont les bords haut et bas s'effacent pour se fondre dans les traînées.
+    private let artBox = CALayer()
+    private let artMask = CAGradientLayer()
     private let artBlurBox = CALayer()
     private let artBlur = AVPlayerLayer()
     private let artBlurMask = CAGradientLayer()
@@ -42,14 +45,17 @@ final class AMMotionStageView: UIView {
         artBlurBox.addSublayer(artBlur)
         artBlurBox.mask = artBlurMask
         artBlurMask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
-        artBlurMask.locations = [0.72, 0.97]
+        artBlurMask.locations = [0.78, 0.93]
         Self.blur(topBox, 12)
-        Self.blur(bottomBox, 14)
-        Self.blur(artBlurBox, 12)
+        Self.blur(bottomBox, 9)
+        Self.blur(artBlurBox, 10)
+        artMask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+        artBox.mask = artMask
+        artBox.addSublayer(art)
+        artBox.addSublayer(artBlurBox)
         layer.addSublayer(topBox)
         layer.addSublayer(bottomBox)
-        layer.addSublayer(art)
-        layer.addSublayer(artBlurBox)
+        layer.addSublayer(artBox)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -72,27 +78,36 @@ final class AMMotionStageView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let x0 = (bounds.width - size) / 2
-        art.frame = CGRect(x: x0, y: top, width: size, height: size)
-        artBlurBox.frame = art.frame
+        // Recouvrement : les traînées démarrent sous la pochette (à 30 pt de son bord), et la pochette
+        // s'efface sur ses derniers points : pas de ligne nette entre les deux.
+        let lap: CGFloat = 30
+        artBox.frame = CGRect(x: x0, y: top, width: size, height: size)
+        art.frame = artBox.bounds
+        artBlurBox.frame = artBox.bounds
         artBlur.frame = artBlurBox.bounds
         artBlurMask.frame = artBlurBox.bounds
-        // Bas : on retourne la vidéo et on l'étire ~16 fois depuis son bord bas, sur `below` pt.
+        artMask.frame = artBox.bounds
+        let topFade = top > 1 ? lap / size : 0
+        artMask.locations = [0, NSNumber(value: Double(topFade)), NSNumber(value: Double((size - lap * 1.6) / size)), 1]
+
+        // Bas : la vidéo étirée ~16 fois vers le bas à partir d'une ligne située 30 pt au-dessus de son bord.
         let k = max(4, below / (0.02 * size))
-        bottomBox.frame = CGRect(x: x0, y: top + size - 1, width: size, height: below + 1)
+        bottomBox.frame = CGRect(x: x0, y: top + size - lap, width: size, height: below + lap)
         bottom.transform = CATransform3DIdentity
-        bottom.anchorPoint = CGPoint(x: 0.5, y: 1)
+        bottom.anchorPoint = CGPoint(x: 0.5, y: (size - lap) / size)
         bottom.bounds = CGRect(x: 0, y: 0, width: size, height: size)
         bottom.position = CGPoint(x: size / 2, y: 0)
-        bottom.transform = CATransform3DMakeScale(1, -k, 1)
-        // Haut : pareil, vers le haut, depuis le bord haut.
-        let kt = max(4, top / (0.02 * size))
+        bottom.transform = CATransform3DMakeScale(1, k, 1)
+
+        // Haut : pareil vers le haut, à partir d'une ligne 30 pt sous le bord haut.
+        let kt = max(4, (top + lap) / (0.02 * size))
         topBox.isHidden = top < 1
-        topBox.frame = CGRect(x: x0, y: 0, width: size, height: top + 1)
+        topBox.frame = CGRect(x: x0, y: 0, width: size, height: top + lap)
         topLayer.transform = CATransform3DIdentity
-        topLayer.anchorPoint = CGPoint(x: 0.5, y: 0)
+        topLayer.anchorPoint = CGPoint(x: 0.5, y: lap / size)
         topLayer.bounds = CGRect(x: 0, y: 0, width: size, height: size)
-        topLayer.position = CGPoint(x: size / 2, y: top + 1)
-        topLayer.transform = CATransform3DMakeScale(1, -kt, 1)
+        topLayer.position = CGPoint(x: size / 2, y: top + lap)
+        topLayer.transform = CATransform3DMakeScale(1, kt, 1)
         CATransaction.commit()
     }
 
