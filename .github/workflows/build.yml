@@ -139,6 +139,8 @@ jobs:
             sleep 9
             xcrun simctl io "$UDID" screenshot "shots/$1.png"
           }
+          shot 00-prechauffage -screen player -motion
+          sleep 10
           shot 01-lecteur-anime -screen player -motion
           shot 02-lecteur -screen player
           shot 03-paroles -screen lyrics -motion
