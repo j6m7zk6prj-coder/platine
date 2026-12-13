@@ -69,7 +69,23 @@ struct AMPlayer: View {
     @State private var volume = VolumeModel()
     @State private var editing = false
     @State private var pull: CGFloat = 0
+    @State private var idle = false
+    @State private var idleTask: Task<Void, Never>?
     @Namespace private var ns
+
+    /// Comme Apple Music : en paroles, sans toucher l'écran, les commandes disparaissent après 3 s.
+    private var controlsShown: Bool { !(mode == .lyrics && idle) }
+
+    private func wake() {
+        withAnimation(.easeInOut(duration: 0.3)) { idle = false }
+        idleTask?.cancel()
+        guard mode == .lyrics else { return }
+        idleTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, mode == .lyrics, player.isPlaying else { return }
+            withAnimation(.easeInOut(duration: 0.5)) { idle = true }
+        }
+    }
 
     var body: some View {
         GeometryReader { g in
@@ -95,19 +111,23 @@ struct AMPlayer: View {
                 switch mode {
                 case .art:
                     if !moving {
-                        staticArt(t, W: W, bottom: M.titleBaseline + dy - 44)
+                        staticArt(t, W: W, top: 80.3 + ty)
                     }
                     titleBlock(t, dy: dy, W: W)
                 case .lyrics:
                     header(t, ty: ty, W: W)
                     if let t {
                         SimpleLyrics(track: t)
-                            .frame(width: W, height: max(0, (M.scrubY - 3.5 - 14 + dy) - (M.lyricsTop + ty)))
+                            .frame(width: W, height: max(0, (controlsShown ? (M.scrubY - 3.5 - 14 + dy) : H - 24) - (M.lyricsTop + ty)))
                             .offset(y: M.lyricsTop + ty)
+                            .animation(.spring(response: 0.5, dampingFraction: 0.9), value: controlsShown)
+                            .simultaneousGesture(TapGesture().onEnded { wake() })
                             .transition(.opacity)
                     }
                     AMSingButton()
                         .position(x: M.singX * sx, y: M.singBottom + dy - (player.singOn ? 39 : 19))
+                        .opacity(controlsShown ? 1 : 0)
+                        .allowsHitTesting(controlsShown)
                 case .queue:
                     header(t, ty: ty, W: W)
                     AMQueue(width: W, top: M.pillsTop + ty)
@@ -116,46 +136,51 @@ struct AMPlayer: View {
                         .transition(.opacity)
                 }
 
+                Group {
                 // Barre de lecture et temps
-                AMScrubber(width: W - 2 * M.side)
-                    .frame(width: W - 2 * M.side, height: 48)
-                    .position(x: W / 2, y: M.scrubY + dy - 14 + 24)
+                    AMScrubber(width: W - 2 * M.side)
+                        .frame(width: W - 2 * M.side, height: 48)
+                        .position(x: W / 2, y: M.scrubY + dy - 14 + 24)
 
-                // Commandes
-                AMTransport(icon: "backward.fill", w: 39, h: 22, label: "Précédent") { player.previous() }
-                    .position(x: M.prevX * sx, y: M.controlsY + dy)
-                AMTransport(icon: player.isPlaying ? "pause.fill" : "play.fill", w: 34, h: 39.7,
-                            label: player.isPlaying ? "Pause" : "Lecture") { player.togglePlay() }
-                    .position(x: W / 2, y: M.controlsY + dy)
-                AMTransport(icon: "forward.fill", w: 39, h: 22, label: "Suivant") { player.next() }
-                    .position(x: M.nextX * sx, y: M.controlsY + dy)
+                    // Commandes
+                    AMTransport(icon: "backward.fill", w: 39, h: 22, label: "Précédent") { player.previous() }
+                        .position(x: M.prevX * sx, y: M.controlsY + dy)
+                    AMTransport(icon: player.isPlaying ? "pause.fill" : "play.fill", w: 34, h: 39.7,
+                                label: player.isPlaying ? "Pause" : "Lecture") { player.togglePlay() }
+                        .position(x: W / 2, y: M.controlsY + dy)
+                    AMTransport(icon: "forward.fill", w: 39, h: 22, label: "Suivant") { player.next() }
+                        .position(x: M.nextX * sx, y: M.controlsY + dy)
 
-                // Volume
-                AMVolume(model: volume, x0: M.volumeX0 * sx, x1: W - (390 - M.volumeX1) * sx, W: W)
-                    .frame(width: W, height: 30)
-                    .position(x: W / 2, y: M.volumeY + dy)
+                    // Volume
+                    AMVolume(model: volume, x0: M.volumeX0 * sx, x1: W - (390 - M.volumeX1) * sx, W: W)
+                        .frame(width: W, height: 30)
+                        .position(x: W / 2, y: M.volumeY + dy)
 
-                // Paroles, AirPlay, À suivre
-                iconToggle("quote.bubble", w: 22, h: 20.6, on: mode == .lyrics, label: "Paroles") { switchTo(.lyrics) }
-                    .position(x: M.lyricsX * sx, y: M.iconsY + dy)
-                RoutePicker(tint: UIColor(white: 1, alpha: 0.72))
-                    .frame(width: 30, height: 30)
-                    .position(x: W / 2, y: M.iconsY + dy)
-                    .accessibilityLabel("AirPlay")
-                iconToggle("list.bullet", w: 21, h: 17, on: mode == .queue, label: "À suivre") { switchTo(.queue) }
-                    .overlay(alignment: .topTrailing) {
-                        if player.shuffle && mode != .queue {
-                            Image(systemName: "shuffle").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(Color(white: 0.23), in: Circle())
-                                .offset(x: 8, y: -4)
+                    // Paroles, AirPlay, À suivre
+                    iconToggle("quote.bubble", w: 22, h: 20.6, on: mode == .lyrics, label: "Paroles") { switchTo(.lyrics) }
+                        .position(x: M.lyricsX * sx, y: M.iconsY + dy)
+                    RoutePicker(tint: UIColor(white: 1, alpha: 0.72))
+                        .frame(width: 30, height: 30)
+                        .position(x: W / 2, y: M.iconsY + dy)
+                        .accessibilityLabel("AirPlay")
+                    iconToggle("list.bullet", w: 21, h: 17, on: mode == .queue, label: "À suivre") { switchTo(.queue) }
+                        .overlay(alignment: .topTrailing) {
+                            if player.shuffle && mode != .queue {
+                                Image(systemName: "shuffle").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                    .frame(width: 21, height: 21)
+                                    .background(Color(white: 0.23), in: Circle())
+                                    .offset(x: 8, y: -4)
+                            }
                         }
-                    }
-                    .position(x: M.queueX * sx, y: M.iconsY + dy)
+                        .position(x: M.queueX * sx, y: M.iconsY + dy)
 
-                AMRouteName()
-                    .frame(width: W - 40)
-                    .position(x: W / 2, y: M.routeY + dy)
+                    AMRouteName()
+                        .frame(width: W - 40)
+                        .position(x: W / 2, y: M.routeY + dy)
+                }
+                .opacity(controlsShown ? 1 : 0)
+                .allowsHitTesting(controlsShown)
+                .animation(.easeInOut(duration: 0.35), value: controlsShown)
             }
             .frame(width: W, height: H)
         }
@@ -167,26 +192,19 @@ struct AMPlayer: View {
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
         .offset(y: pull)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 20)
-                .onChanged { v in
-                    if v.translation.height > 0, abs(v.translation.height) > abs(v.translation.width), v.startLocation.y < 200 { pull = v.translation.height }
-                }
-                .onEnded { v in
-                    if pull > 130 || (v.predictedEndTranslation.height > 400 && pull > 40) { dismiss() }
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { pull = 0 }
-                }
-        )
+        .modifier(AMLegacyPull(pull: $pull, dismiss: { dismiss() }))
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $editing) { if let t = player.currentID.flatMap({ library.track($0) }) { SimpleEditSheet(target: .track(t.id)) } }
         .onChange(of: player.currentID) { _, id in if id == nil { dismiss() } }
+        .onChange(of: mode) { _, _ in wake() }
+        .onAppear { wake() }
     }
 
     // MARK: Fond
 
     @ViewBuilder private func background(_ t: Track?, moving: Bool, W: CGFloat, artBottom: CGFloat) -> some View {
         ZStack(alignment: .top) {
-            AMArtBackground(track: t)
+            AMFlowingBackground(track: t)
             if moving {
                 // Mesuré sur les captures : la pochette fait 1,1 × la largeur (430 pt), son haut est à 45 pt ;
                 // ses bords sont projetés au-dessus et en dessous.
@@ -200,16 +218,17 @@ struct AMPlayer: View {
 
     // MARK: Pochette fixe (sans animation) : 326 pt, coins 10, rapetisse en pause
 
-    private func staticArt(_ t: Track?, W: CGFloat, bottom: CGFloat) -> some View {
-        let side = W - 2 * M.side
+    private func staticArt(_ t: Track?, W: CGFloat, top: CGFloat) -> some View {
+        // Mesuré : 341,4 pt de côté, de 24,3 à 365,7 pt, haut à 80,3 pt, coins de 10.
+        let side = W - 48.6
         return ArtworkView(track: t, animated: false, cornerRadius: 10, bordered: false)
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .matchedGeometryEffect(id: "art", in: ns)
-            .shadow(color: .black.opacity(player.isPlaying ? 0.45 : 0.25), radius: player.isPlaying ? 30 : 14, y: player.isPlaying ? 18 : 8)
+            .shadow(color: .black.opacity(player.isPlaying ? 0.4 : 0.2), radius: player.isPlaying ? 28 : 12, y: player.isPlaying ? 16 : 6)
             .scaleEffect(player.isPlaying ? 1 : 0.78)
             .animation(.spring(response: 0.5, dampingFraction: 0.7), value: player.isPlaying)
-            .position(x: W / 2, y: bottom - side / 2)
+            .position(x: W / 2, y: top + side / 2)
     }
 
     // MARK: Titre (20 pt semi-gras, artiste 20 pt à 46 %)
@@ -220,12 +239,13 @@ struct AMPlayer: View {
                 Text(t?.title ?? "").font(.system(size: 20, weight: .semibold)).lineLimit(1)
                 if t?.explicit == true { AMExplicitBadge(side: 14.4) }
             }
-            .frame(width: W - 2 * M.side - 50, alignment: .leading)
+            .frame(width: W - 2 * M.side - 100, alignment: .leading)
             .offset(x: M.side, y: M.titleBaseline + dy - ascent(20))
             Text(t?.displayArtist ?? "").font(.system(size: 20)).foregroundStyle(.white.opacity(0.46)).lineLimit(1)
-                .frame(width: W - 2 * M.side - 50, alignment: .leading)
+                .frame(width: W - 2 * M.side - 100, alignment: .leading)
                 .offset(x: M.side, y: M.artistBaseline + dy - ascent(20))
             if let t {
+                star(t).position(x: W - (390 - 293.7), y: M.dotsY + dy - 1)
                 dots(t).position(x: W - (390 - M.dotsX), y: M.dotsY + dy)
             }
         }
@@ -247,15 +267,30 @@ struct AMPlayer: View {
                 Text(t?.title ?? "").font(.system(size: 18, weight: .semibold)).lineLimit(1)
                 if t?.explicit == true { AMExplicitBadge(side: 12.5) }
             }
-            .frame(width: W - M.headerTextX - 70, alignment: .leading)
+            .frame(width: W - M.headerTextX - 120, alignment: .leading)
             .offset(x: M.headerTextX - 1, y: M.headerTitleBaseline + ty - ascent(18))
             Text(t?.displayArtist ?? "").font(.system(size: 16)).foregroundStyle(.white.opacity(0.57)).lineLimit(1)
-                .frame(width: W - M.headerTextX - 70, alignment: .leading)
+                .frame(width: W - M.headerTextX - 120, alignment: .leading)
                 .offset(x: M.headerTextX - 1, y: M.headerArtistBaseline + ty - ascent(16))
             if let t {
+                star(t).position(x: W - (390 - 293.7), y: M.headerDotsY + ty - 1)
                 dots(t).position(x: W - (390 - M.dotsX), y: M.headerDotsY + ty)
             }
         }
+    }
+
+    /// Étoile des favoris (22 × 21 pt), à gauche du ⋯.
+    private func star(_ t: Track) -> some View {
+        Button { library.toggleFavorite(t.id) } label: {
+            Image(systemName: t.isFavorite ? "star.fill" : "star").resizable().scaledToFit()
+                .frame(width: 22, height: 21)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.impact(weight: .light), trigger: t.isFavorite)
+        .accessibilityLabel(t.isFavorite ? "Retirer des favoris" : "Ajouter aux favoris")
     }
 
     private func dots(_ t: Track) -> some View {
@@ -411,7 +446,12 @@ struct AMScrubber: View {
                         Spacer()
                         Text("−" + formatTime(max(0, dur - value)))
                     }
-                    if let center { Text(center) }
+                    if let center {
+                        Text(center)
+                            .padding(.horizontal, 9)
+                            .frame(height: 20)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
                 }
                 .font(.system(size: 11.5, weight: .semibold))
                 .monospacedDigit()
@@ -637,6 +677,24 @@ struct AMProjectedArt: View {
         let still = track.flatMap { library.image(for: $0) ?? library.thumbnail(for: $0) }
         let key = track?.id.uuidString ?? ""
         let total = top + size + below
+        let video = animated ? track.flatMap { library.motion($0) }.flatMap { $0.kind == .video ? $0.url : nil } : nil
+        Group {
+            if let video {
+                AMMotionStage(url: video, size: size, top: top, below: below)
+            } else {
+                stillStage(still: still, key: key)
+            }
+        }
+        .frame(width: width, height: total, alignment: .top)
+        .clipped()
+        .mask(LinearGradient(stops: [.init(color: .black, location: min(1, fadeStart / total)),
+                                     .init(color: .black.opacity(0.45), location: min(1, (fadeStart + (fadeEnd - fadeStart) * 0.45) / total)),
+                                     .init(color: .clear, location: min(1, fadeEnd / total))],
+                             startPoint: .top, endPoint: .bottom))
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func stillStage(still: UIImage?, key: String) -> some View {
         ZStack(alignment: .top) {
             // Bords étirés : le haut vers le haut, le bas vers le bas, en traînées douces.
             if let still, top > 0, let s = AMStrip.strip(still, key: key, top: true) {
@@ -664,12 +722,28 @@ struct AMProjectedArt: View {
                 }
                 .offset(y: top)
         }
-        .frame(width: width, height: total, alignment: .top)
-        .clipped()
-        .mask(LinearGradient(stops: [.init(color: .black, location: min(1, fadeStart / total)),
-                                     .init(color: .black.opacity(0.45), location: min(1, (fadeStart + (fadeEnd - fadeStart) * 0.45) / total)),
-                                     .init(color: .clear, location: min(1, fadeEnd / total))],
-                             startPoint: .top, endPoint: .bottom))
-        .accessibilityHidden(true)
+    }
+}
+
+/// Glisser vers le bas pour fermer, seulement avant iOS 18 (après, le zoom d'iOS s'en charge,
+/// et deux gestes en même temps faisaient sauter l'animation).
+struct AMLegacyPull: ViewModifier {
+    @Binding var pull: CGFloat
+    let dismiss: () -> Void
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+        } else {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 20)
+                    .onChanged { v in
+                        if v.translation.height > 0, abs(v.translation.height) > abs(v.translation.width), v.startLocation.y < 200 { pull = v.translation.height }
+                    }
+                    .onEnded { v in
+                        if pull > 130 || (v.predictedEndTranslation.height > 400 && pull > 40) { dismiss() }
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { pull = 0 }
+                    }
+            )
+        }
     }
 }

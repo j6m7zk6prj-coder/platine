@@ -770,8 +770,11 @@ struct AMAlbumPage: View {
         let h: CGFloat = 440 + (AMScreen.safeTop - 47)
         return ZStack(alignment: .top) {
             AM.albumBackground
+            // Tirée vers le bas, la pochette grandit depuis le haut au lieu de laisser un vide.
+            let pull = max(0, -scrolled)
             AMProjectedArt(track: a.cover, animated: true, size: w * 1.103, top: 65 + (AMScreen.safeTop - 47), width: w, below: 60,
                            fadeStart: 335 + (AMScreen.safeTop - 47), fadeEnd: 445 + (AMScreen.safeTop - 47))
+                .scaleEffect((h + pull) / h, anchor: .bottom)
             titleStack(a, artistColor: .white)
                 .padding(.top, h - 440 + 412.3 - 22 * 0.952)
         }
