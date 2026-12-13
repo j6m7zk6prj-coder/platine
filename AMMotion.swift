@@ -103,7 +103,6 @@ final class AMMotionStageView: UIView {
         guard cls.responds(to: sel),
               let f = cls.perform(sel, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject else { return }
         f.setValue(radius, forKey: "inputRadius")
-        f.setValue(true, forKey: "inputNormalizeEdges")
         layer.setValue([f], forKey: "filters")
     }
 }

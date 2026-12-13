@@ -365,12 +365,14 @@ struct PlayerPresenter: ViewModifier {
         if #available(iOS 18.0, *) {
             content.fullScreenCover(isPresented: $isPresented) {
                 AMPlayer()
+                    .environment(AMRouter.shared)
                     .environment(\.colorScheme, .dark)
                     .navigationTransition(.zoom(sourceID: sourceID, in: namespace))
             }
         } else {
             content.sheet(isPresented: $isPresented) {
                 AMPlayer()
+                    .environment(AMRouter.shared)
                     .environment(\.colorScheme, .dark)
                     .presentationDragIndicator(.hidden)
                     .presentationCornerRadius(40)

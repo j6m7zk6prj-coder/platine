@@ -24,6 +24,7 @@ struct PlatineApp: App {
                 .environment(player)
                 .environment(settings)
                 .environment(ui)
+                .environment(AMRouter.shared)
                 // Mode Auto : on suit le réglage de l'iPhone ; sinon le thème décide.
                 .preferredColorScheme(settings.appearance == .auto ? nil : (settings.activeTheme.isLight ? .light : .dark))
                 .tint(settings.tint)
