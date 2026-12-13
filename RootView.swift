@@ -15,6 +15,19 @@ struct RootView: View {
         @Bindable var ui = ui
         tabs(selection: $ui.selectedTab)
         .overlay(alignment: .top) { Banner() }
+        .environment(AMRouter.shared)
+        .tint(AM.accent)
+        .onAppear {
+            SimpleFeedback.shared.library = library
+            AMRouter.shared.onOpen = { route in
+                ui.showPlayer = false
+                ui.selectedTab = 1
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    AMRouter.shared.paths[1].append(route)
+                }
+            }
+        }
         .modifier(PlayerPresenter(isPresented: $ui.showPlayer, namespace: playerZoom, sourceID: "miniPlayer-\(ui.selectedTab)"))
         .environment(\.playerZoomNamespace, playerZoom)
         .sheet(item: $ui.editing) { target in
@@ -105,11 +118,11 @@ extension RootView {
                     NavigationStack { FeedView() }
                 }
                 Tab("Bibliothèque", systemImage: "square.stack.fill", value: 1) {
-                    NavigationStack { LibraryHomeView() }
+                    AMLibraryStack()
                 }
                 // Comme Musique : Recherche dans son propre rond, à droite de la barre.
                 Tab(value: 2, role: .search) {
-                    NavigationStack { SearchView() }
+                    AMSearchStack()
                 }
             }
             // Comme Musique : le mini-lecteur est posé sur la barre d'onglets par iOS lui-même.
@@ -134,7 +147,7 @@ extension RootView {
             NavigationStack { FeedView() }
                 .tabItem { Label("Découvrir", systemImage: "play.rectangle.on.rectangle.fill") }
                 .tag(4)
-            NavigationStack { LibraryHomeView() }
+            AMLibraryStack()
                 .modifier(MiniPlayerInset(tab: 1))
                 .tabItem { Label("Bibliothèque", systemImage: "square.stack.fill") }
                 .tag(1)
@@ -351,16 +364,15 @@ struct PlayerPresenter: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.fullScreenCover(isPresented: $isPresented) {
-                NowPlayingView()
+                AMPlayer()
                     .environment(\.colorScheme, .dark)
-                    .overlay(alignment: .top) { Grabber() }
                     .navigationTransition(.zoom(sourceID: sourceID, in: namespace))
             }
         } else {
             content.sheet(isPresented: $isPresented) {
-                NowPlayingView()
+                AMPlayer()
                     .environment(\.colorScheme, .dark)
-                    .presentationDragIndicator(.visible)
+                    .presentationDragIndicator(.hidden)
                     .presentationCornerRadius(40)
                     .presentationBackground(.black)
             }
