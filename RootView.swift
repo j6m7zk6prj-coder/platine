@@ -17,6 +17,7 @@ struct RootView: View {
         .overlay(alignment: .top) { Banner() }
         .environment(AMRouter.shared)
         .tint(AM.accent)
+        .task { await openDemoScreen() }
         .onAppear {
             SimpleFeedback.shared.library = library
             AMRouter.shared.onOpen = { route in
@@ -105,6 +106,28 @@ struct RootView: View {
 }
 
 extension RootView {
+    /// Mode démo (captures automatiques du simulateur) : ouvre directement l'écran demandé.
+    private func openDemoScreen() async {
+        guard DemoMode.active else { return }
+        try? await Task.sleep(for: .milliseconds(700))
+        let ids = library.tracks.map(\.id)
+        switch DemoMode.screen {
+        case "library": ui.selectedTab = 1
+        case "search": ui.selectedTab = 2
+        case "album":
+            ui.selectedTab = 1
+            if let a = library.albums.first?.id { AMRouter.shared.paths[1] = [.album(a)] }
+        case "player", "lyrics", "queue":
+            SimpleSource.set("Pyramide 2")
+            if let first = ids.first { player.play(ids: ids, startAt: first, shuffled: DemoMode.screen == "queue") }
+            try? await Task.sleep(for: .milliseconds(500))
+            player.seek(to: DemoMode.screen == "lyrics" ? 54 : 101)
+            AMPlayer.initialMode = DemoMode.screen == "lyrics" ? .lyrics : (DemoMode.screen == "queue" ? .queue : .art)
+            ui.showPlayer = true
+        default: break
+        }
+    }
+
     /// iOS 26 et plus : la barre d'onglets en Liquid Glass de Musique — elle se rétracte quand on fait défiler,
     /// le mini-lecteur vit juste au-dessus (et se loge dedans quand elle est rétractée), Recherche est à part.
     @ViewBuilder func tabs(selection: Binding<Int>) -> some View {
