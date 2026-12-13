@@ -81,6 +81,9 @@ final class AMMotionStageView: UIView {
         // Recouvrement : les traînées démarrent sous la pochette (à 30 pt de son bord), et la pochette
         // s'efface sur ses derniers points : pas de ligne nette entre les deux.
         let lap: CGFloat = 30
+        // La pochette s'efface sur ses `fade` derniers points ; les traînées commencent exactement là,
+        // à partir de la même ligne : pas de creux ni de ligne entre les deux.
+        let fade = lap * 1.6
         artBox.frame = CGRect(x: x0, y: top, width: size, height: size)
         art.frame = artBox.bounds
         artBlurBox.frame = artBox.bounds
@@ -88,13 +91,13 @@ final class AMMotionStageView: UIView {
         artBlurMask.frame = artBlurBox.bounds
         artMask.frame = artBox.bounds
         let topFade = top > 1 ? lap / size : 0
-        artMask.locations = [0, NSNumber(value: Double(topFade)), NSNumber(value: Double((size - lap * 1.6) / size)), 1]
+        artMask.locations = [0, NSNumber(value: Double(topFade)), NSNumber(value: Double((size - fade) / size)), 1]
 
         // Bas : la vidéo étirée ~16 fois vers le bas à partir d'une ligne située 30 pt au-dessus de son bord.
         let k = max(4, below / (0.02 * size))
-        bottomBox.frame = CGRect(x: x0, y: top + size - lap, width: size, height: below + lap)
+        bottomBox.frame = CGRect(x: x0, y: top + size - fade, width: size, height: below + fade)
         bottom.transform = CATransform3DIdentity
-        bottom.anchorPoint = CGPoint(x: 0.5, y: (size - lap) / size)
+        bottom.anchorPoint = CGPoint(x: 0.5, y: (size - fade) / size)
         bottom.bounds = CGRect(x: 0, y: 0, width: size, height: size)
         bottom.position = CGPoint(x: size / 2, y: 0)
         bottom.transform = CATransform3DMakeScale(1, k, 1)
