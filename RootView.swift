@@ -13,11 +13,10 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var ui = ui
-        // Refonte : un lecteur simple (Bibliothèque, Playlists, lecteur classique), sans Liquid Glass.
-        // Le reste de l'app reviendra fonctionnalité par fonctionnalité.
-        // Nouvelle interface : ciel nuageux, titres chromés, boîtiers de CD.
-        // Platine 17 : l'interface d'Apple Music, sans animation de lancement.
-        AMRoot()
+        tabs(selection: $ui.selectedTab)
+        .overlay(alignment: .top) { Banner() }
+        .modifier(PlayerPresenter(isPresented: $ui.showPlayer, namespace: playerZoom, sourceID: "miniPlayer-\(ui.selectedTab)"))
+        .environment(\.playerZoomNamespace, playerZoom)
         .sheet(item: $ui.editing) { target in
             ArtworkEditor(trackID: target.id)
         }
