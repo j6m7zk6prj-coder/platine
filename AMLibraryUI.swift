@@ -122,6 +122,33 @@ struct AMLibrary: View {
         let pins = pinned
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                // En-tête comme Apple Music : titre 34 pt gras et boutons sur la même ligne (centre à 69 pt).
+                HStack(spacing: 18) {
+                    Text("Bibliothèque").font(.system(size: 34, weight: .bold))
+                    Spacer()
+                    Menu {
+                        Button("Importer un album", systemImage: "square.stack") { importMode = .album; showImporter = true }
+                        Button("Importer des morceaux", systemImage: "music.note") { importMode = .loose; showImporter = true }
+                        Button("Recevoir par Wi‑Fi", systemImage: "wifi") { showWifi = true }
+                    } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 38, height: 44)
+                            .platineGlass(Circle())
+                    }
+                    .accessibilityLabel("Plus")
+                    Button { showSettings = true } label: {
+                        Text("PL").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 38, height: 38)
+                            .background(Color(red: 69 / 255, green: 62 / 255, blue: 86 / 255), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Réglages")
+                }
+                .padding(.leading, 20)
+                .padding(.trailing, 19)
+                .frame(height: 44)
+                .padding(.top, 69 - 22 - 47 + 0)
+                .padding(.bottom, 20)
                 if !pins.isEmpty {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(pins) { a in
@@ -138,7 +165,6 @@ struct AMLibrary: View {
                         ForEach(0..<max(0, 3 - pins.count), id: \.self) { _ in Color.clear.aspectRatio(1, contentMode: .fit) }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 8)
                     .padding(.bottom, 36)
                 }
                 VStack(spacing: 0) {
@@ -160,26 +186,7 @@ struct AMLibrary: View {
             .padding(.bottom, 30)
         }
         .background(Color.black)
-        .navigationTitle("Bibliothèque")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Importer un album", systemImage: "square.stack") { importMode = .album; showImporter = true }
-                    Button("Importer des morceaux", systemImage: "music.note") { importMode = .loose; showImporter = true }
-                    Button("Recevoir par Wi‑Fi", systemImage: "wifi") { showWifi = true }
-                } label: { Image(systemName: "ellipsis").foregroundStyle(.white) }
-                .accessibilityLabel("Plus")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                // Pastille du compte (initiales), comme Apple Music.
-                Button { showSettings = true } label: {
-                    Text("PL").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(Color(red: 69 / 255, green: 62 / 255, blue: 86 / 255), in: Circle())
-                }
-                .accessibilityLabel("Réglages")
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .fileImporter(isPresented: $showImporter,
                       allowedContentTypes: [.audio, .lrc], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result, !urls.isEmpty { picked = urls; showReview = true }
