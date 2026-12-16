@@ -117,8 +117,30 @@ struct AMLibrary: View {
     @State private var showWifi = false
 
     var body: some View {
+        // Mesuré sur Apple Music (iPhone 13) : 3 pochettes épinglées de 108,7 pt (écart 12), lignes de 54 pt
+        // (icône blanche centrée à 32 pt, texte 20 pt à 62 pt), « Ajouts récents » 22 pt gras, grille 2 × 169 pt.
+        let pins = pinned
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if !pins.isEmpty {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(pins) { a in
+                            NavigationLink(value: AMRoute.album(a.id)) {
+                                VStack(spacing: 6) {
+                                    ArtworkView(track: a.cover, animated: false, small: true, cornerRadius: 8, bordered: false)
+                                        .aspectRatio(1, contentMode: .fit)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        ForEach(0..<max(0, 3 - pins.count), id: \.self) { _ in Color.clear.aspectRatio(1, contentMode: .fit) }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 36)
+                }
                 VStack(spacing: 0) {
                     row("Playlists", "music.note.list", .playlists)
                     row("Artistes", "music.microphone", .artists)
@@ -126,9 +148,9 @@ struct AMLibrary: View {
                     row("Morceaux", "music.note", .songs)
                     row("Morceaux favoris", "star", .favorites)
                 }
-                .padding(.bottom, 26)
-                Text("Ajoutés récemment").font(.system(size: 22, weight: .bold)).padding(.horizontal, 20).padding(.bottom, 12)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 20) {
+                .padding(.bottom, 36)
+                Text("Ajouts récents").font(.system(size: 22, weight: .bold)).padding(.horizontal, 20).padding(.bottom, 12)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 18) {
                     ForEach(library.recentlyAdded.prefix(24)) { a in
                         NavigationLink(value: AMRoute.album(a.id)) { AMAlbumCell(album: a) }.buttonStyle(.plain)
                     }
@@ -137,6 +159,7 @@ struct AMLibrary: View {
             }
             .padding(.bottom, 30)
         }
+        .background(Color.black)
         .navigationTitle("Bibliothèque")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -144,12 +167,17 @@ struct AMLibrary: View {
                     Button("Importer un album", systemImage: "square.stack") { importMode = .album; showImporter = true }
                     Button("Importer des morceaux", systemImage: "music.note") { importMode = .loose; showImporter = true }
                     Button("Recevoir par Wi‑Fi", systemImage: "wifi") { showWifi = true }
-                } label: { Image(systemName: "plus") }
-                .accessibilityLabel("Ajouter de la musique")
+                } label: { Image(systemName: "ellipsis").foregroundStyle(.white) }
+                .accessibilityLabel("Plus")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showSettings = true } label: { Image(systemName: "person.crop.circle") }
-                    .accessibilityLabel("Réglages")
+                // Pastille du compte (initiales), comme Apple Music.
+                Button { showSettings = true } label: {
+                    Text("PL").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color(red: 69 / 255, green: 62 / 255, blue: 86 / 255), in: Circle())
+                }
+                .accessibilityLabel("Réglages")
             }
         }
         .fileImporter(isPresented: $showImporter,
@@ -163,23 +191,39 @@ struct AMLibrary: View {
         .navigationDestination(isPresented: $showWifi) { WifiTransferView() }
     }
 
+    /// Les 3 derniers albums écoutés, épinglés en haut.
+    private var pinned: [AlbumInfo] {
+        var seen = Set<String>(), out: [AlbumInfo] = []
+        for t in library.recentlyPlayed {
+            guard let a = library.albums.first(where: { $0.tracks.contains { $0.id == t.id } }), !seen.contains(a.id) else { continue }
+            seen.insert(a.id); out.append(a)
+            if out.count == 3 { break }
+        }
+        if out.isEmpty { out = Array(library.recentlyAdded.prefix(3)) }
+        return out
+    }
+
     private func row(_ title: String, _ icon: String, _ route: AMRoute) -> some View {
         NavigationLink(value: route) {
-            VStack(spacing: 0) {
-                HStack(spacing: 14) {
-                    Image(systemName: icon).font(.system(size: 21)).foregroundStyle(AM.accent).frame(width: 30)
-                    Text(title).font(.system(size: 21))
+            ZStack(alignment: .bottomLeading) {
+                HStack(spacing: 0) {
+                    Image(systemName: icon).font(.system(size: 21)).foregroundStyle(.white)
+                        .frame(width: 24).padding(.leading, 0).frame(width: 42, alignment: .center)
+                    Text(title).font(.system(size: 20)).padding(.leading, 0)
                     Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.3))
+                        .padding(.trailing, 3)
                 }
-                .frame(height: 50)
-                AM.separator.frame(height: 0.5).padding(.leading, 44)
+                .frame(height: 54)
+                Color.white.opacity(0.14).frame(height: 1 / 3).padding(.leading, 42)
             }
-            .padding(.horizontal, 20)
+            .padding(.leading, 11)
+            .padding(.trailing, 20)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
+
 }
 
 struct AMAlbumsGrid: View {
@@ -484,7 +528,10 @@ struct AMAlbumPage: View {
             }
             .amScrollOffset { scrolled = $0 }
             .ignoresSafeArea(edges: moving ? .top : [])
-            .background { AM.albumBackground.ignoresSafeArea() }
+            .background {
+                // Comme Apple Music : le fond prend la couleur de la pochette, assombrie.
+                (moving ? AM.albumBackground : (library.dominantColor(for: a.cover) ?? .black).mix(.black, 0.72)).ignoresSafeArea()
+            }
             .navigationTitle(scrolled > (moving ? 380 : 330) ? a.title : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -531,7 +578,7 @@ struct AMAlbumPage: View {
     private func staticHeader(_ a: AlbumInfo) -> some View {
         VStack(spacing: 0) {
             ArtworkView(track: a.cover, animated: false, cornerRadius: 10, bordered: false)
-                .frame(width: 270, height: 270)
+                .frame(width: 254, height: 254)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
                 .padding(.top, 10)

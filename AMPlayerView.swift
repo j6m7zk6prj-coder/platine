@@ -547,7 +547,11 @@ struct AMQueue: View {
     let top: CGFloat
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
-    @AppStorage(SimpleSource.key) private var source = ""
+    @AppStorage(SimpleSource.key) private var storedSource = ""
+    private var source: String {
+        if !storedSource.isEmpty { return storedSource }
+        return player.currentID.flatMap { library.track($0) }?.album ?? ""
+    }
 
     var body: some View {
         let pw = (width - 2 * 32 - 3 * 13.3) / 4
@@ -564,23 +568,48 @@ struct AMQueue: View {
                 .accessibilityLabel("Minuterie")
             }
             .padding(.horizontal, 32)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if !player.upNext.isEmpty {
-                        section("À suivre", nil, clear: true)
-                        ForEach(player.upNext, id: \.self) { row($0, upNext: true) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        // Comme Apple Music : l'historique est au-dessus, on le voit en remontant.
+                        let history = Array(library.recentlyPlayed.filter { $0.id != player.currentID }.prefix(30).reversed())
+                        if !history.isEmpty {
+                            historyTitle
+                            ForEach(history) { row($0.id, upNext: false) }
+                        }
+                        Color.clear.frame(height: 1).id("now")
+                        if !player.upNext.isEmpty {
+                            section("À suivre", nil, clear: true)
+                            ForEach(player.upNext, id: \.self) { row($0, upNext: true) }
+                        }
+                        let upcoming = player.upcomingInQueue.map { player.queue[$0] }
+                        if upcoming.isEmpty && player.upNext.isEmpty {
+                            Text("Pour continuer à écouter de la musique, ajoute des morceaux à la file ou active la répétition.")
+                                .font(.system(size: 15)).foregroundStyle(.white.opacity(0.45))
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 40)
+                        } else {
+                            section("Poursuivre la lecture", source.isEmpty ? nil : "De \(source)", clear: false)
+                            ForEach(upcoming, id: \.self) { row($0, upNext: false) }
+                        }
                     }
-                    section("Poursuivre la lecture", source.isEmpty ? nil : "De \(source)", clear: false)
-                    ForEach(player.upcomingInQueue.map { player.queue[$0] }, id: \.self) { row($0, upNext: false) }
+                    .padding(.horizontal, 32)
+                    .padding(.bottom, 20)
                 }
-                .padding(.horizontal, 32)
-                .padding(.bottom, 20)
+                .onAppear { proxy.scrollTo("now", anchor: .top) }
             }
             .scrollIndicators(.hidden)
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.025),
                                          .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
         }
+    }
+
+    /// « Historique » (18 pt gras), comme sur la vidéo d'Apple Music.
+    private var historyTitle: some View {
+        Text("Historique").font(.system(size: 18, weight: .bold))
+            .padding(.top, 16).padding(.bottom, 8)
     }
 
     // « Poursuivre la lecture » : 18 pt gras (ligne de base à 238,7) ; « De … » 15 pt à 50 %.
