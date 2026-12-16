@@ -43,12 +43,9 @@ final class AMMotionStageView: UIView {
         topBox.addSublayer(topLayer)
         bottomBox.addSublayer(bottom)
         artBlurBox.addSublayer(artBlur)
-        artBlurBox.mask = artBlurMask
         artBlurMask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
         artBlurMask.locations = [0.78, 0.93]
         Self.blur(topBox, 12)
-        Self.blur(bottomBox, 9)
-        Self.blur(artBlurBox, 10)
         artMask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
         artBox.mask = artMask
         artBox.addSublayer(art)
@@ -90,6 +87,8 @@ final class AMMotionStageView: UIView {
         artBlur.frame = artBlurBox.bounds
         artBlurMask.frame = artBlurBox.bounds
         artMask.frame = artBox.bounds
+        // Flou variable d'iOS (le même qu'Apple) : 0 jusqu'à 78 % de la pochette, puis de plus en plus fort.
+        applyVariableBlurs()
         let topFade = top > 1 ? lap / size : 0
         artMask.locations = [0, NSNumber(value: Double(topFade)), NSNumber(value: Double((size - fade) / size)), 1]
 
@@ -112,6 +111,48 @@ final class AMMotionStageView: UIView {
         topLayer.position = CGPoint(x: size / 2, y: top + lap)
         topLayer.transform = CATransform3DMakeScale(1, kt, 1)
         CATransaction.commit()
+    }
+
+    private var blurSizes: (CGSize, CGSize) = (.zero, .zero)
+
+    private func applyVariableBlurs() {
+        let artSize = artBlurBox.bounds.size, botSize = bottomBox.bounds.size
+        guard artSize.width > 0, botSize.width > 0, (artSize, botSize) != blurSizes else { return }
+        blurSizes = (artSize, botSize)
+        if Self.variableBlur(artBlurBox, radius: 14, size: artSize, stops: [(0, 0), (0.78, 0), (0.9, 0.55), (1, 1)]) {
+            artBlurBox.mask = nil
+        } else {
+            artBlurBox.mask = artBlurMask
+            Self.blur(artBlurBox, 10)
+        }
+        if !Self.variableBlur(bottomBox, radius: 18, size: botSize, stops: [(0, 0.45), (0.25, 0.8), (1, 1)]) {
+            Self.blur(bottomBox, 9)
+        }
+    }
+
+    /// Le filtre « variableBlur » de Core Animation : le rayon suit l'opacité d'un masque en dégradé.
+    @discardableResult
+    private static func variableBlur(_ layer: CALayer, radius: CGFloat, size: CGSize, stops: [(CGFloat, CGFloat)]) -> Bool {
+        guard let cls = NSClassFromString("CAFilter") as? NSObject.Type else { return false }
+        let sel = NSSelectorFromString("filterWithType:")
+        guard cls.responds(to: sel),
+              let f = cls.perform(sel, with: "variableBlur")?.takeUnretainedValue() as? NSObject else { return false }
+        let w = max(1, Int(size.width / 4)), h = max(2, Int(size.height))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let mask = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format).image { ctx in
+            let colors = stops.map { UIColor(white: 0, alpha: $0.1).cgColor } as CFArray
+            let locs = stops.map { $0.0 }
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: locs) {
+                ctx.cgContext.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: h), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            }
+        }
+        guard let cg = mask.cgImage else { return false }
+        f.setValue(radius, forKey: "inputRadius")
+        f.setValue(cg, forKey: "inputMaskImage")
+        f.setValue(true, forKey: "inputNormalizeEdges")
+        layer.setValue([f], forKey: "filters")
+        return true
     }
 
     /// Flou gaussien sur un calque (filtre de Core Animation).
