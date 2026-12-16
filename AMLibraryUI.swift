@@ -165,7 +165,7 @@ struct AMLibrary: View {
                         ForEach(0..<max(0, 3 - pins.count), id: \.self) { _ in Color.clear.aspectRatio(1, contentMode: .fit) }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 36)
+                    .padding(.bottom, 27)
                 }
                 VStack(spacing: 0) {
                     row("Playlists", "music.note.list", .playlists)
@@ -216,13 +216,13 @@ struct AMLibrary: View {
                 HStack(spacing: 0) {
                     Image(systemName: icon).font(.system(size: 21)).foregroundStyle(.white)
                         .frame(width: 24).padding(.leading, 0).frame(width: 42, alignment: .center)
-                    Text(title).font(.system(size: 20)).padding(.leading, 0)
+                    Text(title).font(.system(size: 20)).padding(.leading, 8)
                     Spacer()
                     Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.3))
                         .padding(.trailing, 3)
                 }
                 .frame(height: 54)
-                Color.white.opacity(0.14).frame(height: 1 / 3).padding(.leading, 42)
+                Color.white.opacity(0.14).frame(height: 1 / 3).padding(.leading, 50)
             }
             .padding(.leading, 11)
             .padding(.trailing, 20)
