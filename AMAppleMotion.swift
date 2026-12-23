@@ -30,7 +30,7 @@ final class AMAppleMotion {
     }
 
     /// La vidéo haute d'Apple Music pour l'album de ce morceau (lance la recherche la première fois).
-    func tallVideo(for t: Track) -> URL? {
+    @MainActor func tallVideo(for t: Track) -> URL? {
         guard !DemoMode.active else { return Library.demoTallURL }
         let key = t.albumKey
         if let u = tall[key] { return u }
