@@ -298,8 +298,9 @@ struct AMPlaylistsList: View {
             ForEach(library.sortedPlaylists) { p in
                 NavigationLink(value: AMRoute.playlist(p.id)) {
                     HStack(spacing: 14) {
-                        ArtworkView(track: library.tracks(p.trackIDs).first, animated: false, small: true, cornerRadius: 6, bordered: false)
+                        PlaylistMosaic(playlist: p, cornerRadius: 6)
                             .frame(width: 56, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(p.name).font(.system(size: 17)).lineLimit(1)
                             Text("\(p.trackIDs.count) morceaux").font(.system(size: 13)).foregroundStyle(AM.secondary)
@@ -510,7 +511,7 @@ struct AMAlbumPage: View {
 
     var body: some View {
         if let a = library.album(albumID) {
-            let moving = settings.animatedArtwork && library.motion(a.cover) != nil
+            let moving = settings.animatedArtwork && (library.motion(a.cover) != nil || AMAppleMotion.shared.tallVideo(for: a.cover) != nil)
             let ids = a.tracks.map(\.id)
             ScrollView {
                 VStack(spacing: 0) {
@@ -573,7 +574,8 @@ struct AMAlbumPage: View {
             // Tirée vers le bas, la pochette grandit depuis le haut au lieu de laisser un vide.
             let pull = max(0, -scrolled)
             AMProjectedArt(track: a.cover, animated: true, size: w * 1.103, top: 65 + (AMScreen.safeTop - 47), width: w, below: 60,
-                           fadeStart: 335 + (AMScreen.safeTop - 47), fadeEnd: 445 + (AMScreen.safeTop - 47))
+                           fadeStart: 335 + (AMScreen.safeTop - 47), fadeEnd: 445 + (AMScreen.safeTop - 47),
+                           tall: settings.animatedArtwork ? AMAppleMotion.shared.tallVideo(for: a.cover) : nil)
                 .scaleEffect((h + pull) / h, anchor: .bottom)
             titleStack(a, artistColor: .white)
                 .padding(.top, h - 440 + 412.3 - 22 * 0.952)
@@ -717,37 +719,118 @@ struct AMPlaylistPage: View {
     let playlistID: UUID
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    @State private var scrolled: CGFloat = 0
+    @State private var renaming = false
+    @State private var newName = ""
 
     var body: some View {
         if let p = library.playlist(playlistID) {
             let tracks = library.tracks(p.trackIDs)
+            let ids = tracks.map(\.id)
+            let tint = tracks.first.flatMap { library.dominantColor(for: $0) } ?? Color(white: 0.2)
             ScrollView {
-                VStack(spacing: 14) {
-                    ArtworkView(track: tracks.first, animated: false, cornerRadius: 10, bordered: false)
-                        .frame(width: 240, height: 240)
+                VStack(spacing: 0) {
+                    // Même en-tête que la page d'un album sans pochette animée (mesures Apple Music) :
+                    // pochette 254 pt (mosaïque de 4 pochettes, comme les playlists d'Apple Music), titre 22 pt gras,
+                    // propriétaire 22 pt en couleur, date de mise à jour 11,5 pt à 64 %, boutons de 48 pt.
+                    PlaylistMosaic(playlist: p, cornerRadius: 10)
+                        .frame(width: 254, height: 254)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    Text(p.name).font(.system(size: 20, weight: .bold))
-                    AMPlayButtons(play: { SimpleSource.set(p.name); player.play(ids: p.trackIDs, shuffled: false) },
-                                  shuffle: { SimpleSource.set(p.name); player.play(ids: p.trackIDs, shuffled: true) })
-                        .padding(.horizontal, 20)
-                    LazyVStack(spacing: 0) {
-                        ForEach(tracks) { t in AMSongRow(track: t, queue: p.trackIDs, source: p.name, showArt: true) }
+                        .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
+                        .padding(.top, 10)
+                        .padding(.bottom, 18)
+                    VStack(spacing: 0) {
+                        Text(p.name).font(.system(size: 22, weight: .bold)).multilineTextAlignment(.center).lineLimit(2)
+                        Text("Moi").font(.system(size: 22)).foregroundStyle(AM.accent).padding(.top, 2.2)
+                        Text("Créée le \(p.createdAt.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.64))
+                            .padding(.top, 3)
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 30)
+                    buttons(p, ids: ids).padding(.top, 15.5)
+                    if tracks.isEmpty {
+                        Text("Ajoute des morceaux avec ⋯ → « Ajouter à une playlist ».")
+                            .font(.system(size: 15)).foregroundStyle(AM.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 40).padding(.top, 40)
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(tracks) { t in AMSongRow(track: t, queue: ids, source: p.name, showArt: true) }
+                        }
+                        .overlay(alignment: .top) { Color.white.opacity(0.1).frame(height: 1 / 3) }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 34)
+                        footer(tracks).padding(.horizontal, 20).padding(.top, 16)
+                    }
                 }
-                .padding(.bottom, 30)
+                .padding(.bottom, 40)
             }
+            .amScrollOffset { scrolled = $0 }
+            .background {
+                // Comme Apple Music : la couleur de la pochette, assombrie, en léger dégradé.
+                LinearGradient(colors: [tint.mix(.black, 0.62), tint.mix(.black, 0.8)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+            }
+            .navigationTitle(scrolled > 330 ? p.name : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button("Lire ensuite", systemImage: "text.insert") { player.playNext(ids) }
+                        Button("Lire plus tard", systemImage: "text.append") { player.playLater(ids) }
+                        Divider()
+                        Button("Renommer", systemImage: "pencil") { newName = p.name; renaming = true }
+                        Button(p.pinned ? "Désépingler" : "Épingler", systemImage: p.pinned ? "pin.slash" : "pin") { library.togglePin(p.id) }
                         Button("Supprimer la playlist", systemImage: "trash", role: .destructive) { library.deletePlaylist(p.id) }
-                    } label: { Image(systemName: "ellipsis") }
+                    } label: { Image(systemName: "ellipsis").foregroundStyle(.white) }
                 }
+            }
+            .alert("Renommer la playlist", isPresented: $renaming) {
+                TextField("Nom", text: $newName)
+                Button("Annuler", role: .cancel) {}
+                Button("OK") { if !newName.trimmingCharacters(in: .whitespaces).isEmpty { library.renamePlaylist(p.id, to: newName) } }
             }
         } else {
             SimpleEmpty(icon: "music.note.list", title: "Playlist introuvable", text: "")
         }
+    }
+
+    private func buttons(_ p: Playlist, ids: [UUID]) -> some View {
+        HStack(spacing: 14) {
+            circle("shuffle", "Aléatoire") { SimpleSource.set(p.name); player.play(ids: ids, shuffled: true) }
+            Button { SimpleSource.set(p.name); player.play(ids: ids, shuffled: false) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill").font(.system(size: 16))
+                    Text("Lire").font(.system(size: 18, weight: .semibold))
+                }
+                .foregroundStyle(.black)
+                .frame(width: 160, height: 48)
+                .background(.white, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(ids.isEmpty)
+            circle("plus", "Lire plus tard") { player.playLater(ids); SimpleFeedback.shared.show("Lu plus tard") }
+        }
+    }
+
+    private func circle(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 48, height: 48)
+                .background(Color.white.opacity(0.055), in: Circle())
+                .platineGlass(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func footer(_ tracks: [Track]) -> some View {
+        let minutes = Int(tracks.reduce(0) { $0 + $1.duration } / 60)
+        return Text("\(tracks.count) morceau\(tracks.count > 1 ? "x" : ""), \(minutes) minute\(minutes > 1 ? "s" : "")")
+            .font(.system(size: 13))
+            .foregroundStyle(AM.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

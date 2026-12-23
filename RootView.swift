@@ -114,6 +114,9 @@ extension RootView {
         switch DemoMode.screen {
         case "library": ui.selectedTab = 1
         case "search": ui.selectedTab = 2
+        case "playlist":
+            ui.selectedTab = 1
+            if let pl = library.playlists.first?.id { AMRouter.shared.paths[1] = [.playlist(pl)] }
         case "album":
             ui.selectedTab = 1
             if let a = library.albums.first?.id { AMRouter.shared.paths[1] = [.album(a)] }
@@ -121,7 +124,7 @@ extension RootView {
             SimpleSource.set("Pyramide 2")
             if let first = ids.first { player.play(ids: ids, startAt: first, shuffled: DemoMode.screen == "queue") }
             try? await Task.sleep(for: .milliseconds(500))
-            player.seek(to: DemoMode.screen == "lyrics" ? 54 : 101)
+            player.seek(to: DemoMode.screen == "lyrics" ? 118 : 101)
             AMPlayer.initialMode = DemoMode.screen == "lyrics" ? .lyrics : (DemoMode.screen == "queue" ? .queue : .art)
             ui.showPlayer = true
         default: break

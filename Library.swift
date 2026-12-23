@@ -1425,7 +1425,8 @@ extension Library {
         [00:50.00]Et les ombres sont plus longues sous la lune, près du quai
         [01:12.00]J'entends l'écho, j'écoute les pas
         [01:30.00]Toujours la même route, mais j'ai changé de voie
-        [01:50.00]Dernière ligne avant le refrain
+        [01:50.00]<01:50.00>Dernière <01:53.00>ligne <01:57.00>avant <02:01.00>le <02:03.00>refrain <02:09.00>
+        [02:10.00]Et la suite arrive après
         """
         var list: [Track] = []
         for (i, title) in titles.enumerated() {
@@ -1448,17 +1449,27 @@ extension Library {
             list.append(t)
         }
         tracks = list
+        if playlists.isEmpty { _ = createPlaylist(name: "Mix de la semaine", trackIDs: list.prefix(5).map(\.id)) }
     }
 
     /// Petite vidéo de 3 s (la pochette de test qui zoome doucement) pour essayer la pochette animée.
-    private static func writeDemoVideo(_ image: UIImage, to url: URL) {
+    /// Vidéo de démonstration « haute » (3:4), comme les pochettes animées d'Apple Music dans le lecteur.
+    static var demoTallURL: URL? {
+        guard DemoMode.args.contains("-tall") else { return nil }
+        let url = artDir.appendingPathComponent("demo-tall.mp4")
+        if !FileManager.default.fileExists(atPath: url.path) { writeDemoVideo(calibrationCover(), to: url, tall: true) }
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private static func writeDemoVideo(_ image: UIImage, to url: URL, tall: Bool = false) {
         let side = 720
+        let height = tall ? 960 : side
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: side, AVVideoHeightKey: side])
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: side, AVVideoHeightKey: height])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
-            kCVPixelBufferWidthKey as String: side, kCVPixelBufferHeightKey as String: side])
+            kCVPixelBufferWidthKey as String: side, kCVPixelBufferHeightKey as String: height])
         writer.add(input)
         guard writer.startWriting(), let cg = image.cgImage else { return }
         writer.startSession(atSourceTime: .zero)
@@ -1466,15 +1477,15 @@ extension Library {
         for i in 0..<frames {
             while !input.isReadyForMoreMediaData { usleep(2000) }
             var pb: CVPixelBuffer?
-            CVPixelBufferCreate(nil, side, side, kCVPixelFormatType_32ARGB, nil, &pb)
+            CVPixelBufferCreate(nil, side, height, kCVPixelFormatType_32ARGB, nil, &pb)
             guard let pb else { continue }
             CVPixelBufferLockBaseAddress(pb, [])
-            if let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: side, height: side, bitsPerComponent: 8,
+            if let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: side, height: height, bitsPerComponent: 8,
                                    bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: CGColorSpaceCreateDeviceRGB(),
                                    bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) {
                 let z = 1 + 0.04 * sin(Double(i) / Double(frames) * .pi * 2)
-                let w = Double(side) * z
-                ctx.draw(cg, in: CGRect(x: (Double(side) - w) / 2, y: (Double(side) - w) / 2, width: w, height: w))
+                let w = Double(height) * z
+                ctx.draw(cg, in: CGRect(x: (Double(side) - w) / 2, y: (Double(height) - w) / 2, width: w, height: w))
             }
             CVPixelBufferUnlockBaseAddress(pb, [])
             adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30))

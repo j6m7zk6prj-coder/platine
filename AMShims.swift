@@ -173,17 +173,20 @@ struct SimpleLyrics: View {
         .task(id: track.id.uuidString + (track.lyrics ?? "")) {
             lines = track.lyrics.flatMap { LyricsParser.isSynced($0) ? LyricsParser.parse($0) : nil }
             if track.lyrics == nil && !notFound { await search() }
+            // Paroles ligne par ligne déjà là : on cherche une fois la version mot par mot (AMLL TTML DB).
+            else if let l = lines, !l.contains(where: { !$0.words.isEmpty }), !AMLLTTMLService.alreadyTried(track.id) {
+                let id = track.id
+                AMLLTTMLService.markTried(id)
+                if let ttml = await AMLLTTMLService.find(title: track.title, artist: track.artist, duration: track.duration) {
+                    library.setLyrics(id, ttml)
+                }
+            }
         }
         .onChange(of: track.id) { _, _ in notFound = false }
     }
 
     private func synced(_ lines: [LyricLine]) -> some View {
-        TimelineView(.animation(minimumInterval: 0.1, paused: !player.isPlaying)) { _ in
-            let _ = player.currentTime
-            let now = player.liveTime + 0.15
-            let active = lines.lastIndex { $0.time <= now } ?? -1
-            AppleLyricsStack(lines: lines, active: active)
-        }
+        AMLLLyricsView(lines: lines)
     }
 
     private var fade: some View {
@@ -196,7 +199,9 @@ struct SimpleLyrics: View {
         guard !searching else { return }
         let id = track.id
         searching = true
-        let found = await LyricsService.search(title: track.title, artist: track.artist, duration: track.duration)
+        AMLLTTMLService.markTried(id)
+        var found = await AMLLTTMLService.find(title: track.title, artist: track.artist, duration: track.duration)
+        if found == nil { found = await LyricsService.search(title: track.title, artist: track.artist, duration: track.duration) }
         searching = false
         if let found { library.setLyrics(id, found) } else { notFound = true }
     }

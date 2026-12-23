@@ -97,10 +97,12 @@ struct AMPlayer: View {
             let ty = AMScreen.safeTop - 47      // éléments du haut
             let sx = W / 390                    // largeur (iPhone plus large ou plus étroit)
             let t = player.currentID.flatMap { library.track($0) }
-            let moving = t.flatMap { settings.animatedArtwork ? library.motion($0) : nil } != nil
+            // Pochette animée haute d'Apple Music (3:4) si elle existe, sinon la pochette animée du morceau.
+            let tall = settings.animatedArtwork ? t.flatMap { AMAppleMotion.shared.tallVideo(for: $0) } : nil
+            let moving = tall != nil || t.flatMap { settings.animatedArtwork ? library.motion($0) : nil } != nil
 
             ZStack(alignment: .topLeading) {
-                background(t, moving: moving, W: W, artBottom: M.artBottom + dy)
+                background(t, moving: moving, tall: tall, W: W, artBottom: M.artBottom + dy)
 
                 // Poignée : 60 × 4, blanc 41 %
                 Capsule().fill(.white.opacity(0.41))
@@ -210,16 +212,16 @@ struct AMPlayer: View {
 
     // MARK: Fond
 
-    @ViewBuilder private func background(_ t: Track?, moving: Bool, W: CGFloat, artBottom: CGFloat) -> some View {
+    @ViewBuilder private func background(_ t: Track?, moving: Bool, tall: URL?, W: CGFloat, artBottom: CGFloat) -> some View {
         ZStack(alignment: .top) {
-            if appeared { AMFlowingBackground(track: t).transition(.opacity) } else { AMArtBackground(track: t) }
+            if appeared { AMLLFluidBackground(track: t).transition(.opacity) } else { AMArtBackground(track: t) }
             if moving {
                 // Mesuré sur les captures : la pochette fait 1,1 × la largeur (430 pt), son haut est à 45 pt ;
                 // ses bords sont projetés au-dessus et en dessous.
                 // Mesuré sur Apple Music : le bas reste lumineux jusqu'à ~470 pt, puis les traînées
                 // descendent lentement jusqu'à ~700 pt, sur toute la largeur.
                 AMProjectedArt(track: t, animated: appeared, size: W * 1.103, top: 45 + (artBottom - 560), width: W, below: 270,
-                               fadeStart: 470 + (artBottom - 560), fadeEnd: 715 + (artBottom - 560))
+                               fadeStart: 470 + (artBottom - 560), fadeEnd: 715 + (artBottom - 560), tall: tall)
                     .opacity(mode == .art ? 1 : 0)
                     .animation(.easeInOut(duration: 0.4), value: mode == .art)
             }
@@ -710,6 +712,8 @@ struct AMProjectedArt: View {
     /// Fondu final (en pt depuis le haut de la vue) : opaque jusqu'à `fadeStart`, invisible à `fadeEnd`.
     var fadeStart: CGFloat
     var fadeEnd: CGFloat
+    /// Vidéo haute (3:4) d'Apple Music : affichée sur toute la largeur, depuis le haut de l'écran.
+    var tall: URL? = nil
     @Environment(Library.self) private var library
 
     var body: some View {
@@ -718,7 +722,9 @@ struct AMProjectedArt: View {
         let total = top + size + below
         let video = animated ? track.flatMap { library.motion($0) }.flatMap { $0.kind == .video ? $0.url : nil } : nil
         Group {
-            if let video {
+            if animated, let tall {
+                AMMotionStage(url: tall, size: width, aspect: 4 / 3, top: 0, below: max(60, total - width * 4 / 3))
+            } else if let video {
                 AMMotionStage(url: video, size: size, top: top, below: below)
             } else {
                 stillStage(still: still, key: key)

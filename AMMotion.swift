@@ -25,6 +25,8 @@ final class AMMotionStageView: UIView {
     private let topLayer = AVPlayerLayer()
 
     var size: CGFloat = 390 { didSet { setNeedsLayout() } }
+    /// Hauteur / largeur de la vidéo : 1 pour une pochette carrée, 4/3 pour la version haute d'Apple Music.
+    var aspect: CGFloat = 1 { didSet { if aspect != oldValue { blurSizes = (.zero, .zero); setNeedsLayout() } } }
     var top: CGFloat = 0 { didSet { setNeedsLayout() } }
     var below: CGFloat = 140 { didSet { setNeedsLayout() } }
 
@@ -57,13 +59,31 @@ final class AMMotionStageView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private var endObserver: NSObjectProtocol?
+
     func load(_ newURL: URL) {
         guard newURL != url else { return }
         url = newURL
         player.removeAllItems()
-        looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: newURL))
+        looper = nil
+        if let o = endObserver { NotificationCenter.default.removeObserver(o); endObserver = nil }
+        if newURL.isFileURL {
+            looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: newURL))
+        } else {
+            // Flux HLS d'Apple Music : boucle à la main (plus sûr qu'AVPlayerLooper avec un flux).
+            let item = AVPlayerItem(url: newURL)
+            item.preferredForwardBufferDuration = 4
+            player.insert(item, after: nil)
+            player.actionAtItemEnd = .none
+            endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                self?.player.seek(to: .zero)
+                self?.player.play()
+            }
+        }
         player.play()
     }
+
+    deinit { if let o = endObserver { NotificationCenter.default.removeObserver(o) } }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -75,39 +95,40 @@ final class AMMotionStageView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let x0 = (bounds.width - size) / 2
+        let h = size * aspect
         // Recouvrement : les traînées démarrent sous la pochette (à 30 pt de son bord), et la pochette
         // s'efface sur ses derniers points : pas de ligne nette entre les deux.
         let lap: CGFloat = 30
         // La pochette s'efface sur ses `fade` derniers points ; les traînées commencent exactement là,
         // à partir de la même ligne : pas de creux ni de ligne entre les deux.
         let fade = lap * 1.6
-        artBox.frame = CGRect(x: x0, y: top, width: size, height: size)
+        artBox.frame = CGRect(x: x0, y: top, width: size, height: h)
         art.frame = artBox.bounds
         artBlurBox.frame = artBox.bounds
         artBlur.frame = artBlurBox.bounds
         artBlurMask.frame = artBlurBox.bounds
         artMask.frame = artBox.bounds
-        // Flou variable d'iOS (le même qu'Apple) : 0 jusqu'à 78 % de la pochette, puis de plus en plus fort.
+        // Flou variable d'iOS (le même qu'Apple) : net en haut, de plus en plus flou vers le bas.
         applyVariableBlurs()
-        let topFade = top > 1 ? lap / size : 0
-        artMask.locations = [0, NSNumber(value: Double(topFade)), NSNumber(value: Double((size - fade) / size)), 1]
+        let topFade = top > 1 ? lap / h : 0
+        artMask.locations = [0, NSNumber(value: Double(topFade)), NSNumber(value: Double((h - fade) / h)), 1]
 
-        // Bas : la vidéo étirée ~16 fois vers le bas à partir d'une ligne située 30 pt au-dessus de son bord.
-        let k = max(4, below / (0.02 * size))
-        bottomBox.frame = CGRect(x: x0, y: top + size - fade, width: size, height: below + fade)
+        // Bas : la vidéo étirée vers le bas à partir d'une ligne située `fade` pt au-dessus de son bord.
+        let k = max(4, below / (0.02 * h))
+        bottomBox.frame = CGRect(x: x0, y: top + h - fade, width: size, height: below + fade)
         bottom.transform = CATransform3DIdentity
-        bottom.anchorPoint = CGPoint(x: 0.5, y: (size - fade) / size)
-        bottom.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        bottom.anchorPoint = CGPoint(x: 0.5, y: (h - fade) / h)
+        bottom.bounds = CGRect(x: 0, y: 0, width: size, height: h)
         bottom.position = CGPoint(x: size / 2, y: 0)
         bottom.transform = CATransform3DMakeScale(1, k, 1)
 
         // Haut : pareil vers le haut, à partir d'une ligne 30 pt sous le bord haut.
-        let kt = max(4, (top + lap) / (0.02 * size))
+        let kt = max(4, (top + lap) / (0.02 * h))
         topBox.isHidden = top < 1
         topBox.frame = CGRect(x: x0, y: 0, width: size, height: top + lap)
         topLayer.transform = CATransform3DIdentity
-        topLayer.anchorPoint = CGPoint(x: 0.5, y: lap / size)
-        topLayer.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        topLayer.anchorPoint = CGPoint(x: 0.5, y: lap / h)
+        topLayer.bounds = CGRect(x: 0, y: 0, width: size, height: h)
         topLayer.position = CGPoint(x: size / 2, y: top + lap)
         topLayer.transform = CATransform3DMakeScale(1, kt, 1)
         CATransaction.commit()
@@ -119,7 +140,9 @@ final class AMMotionStageView: UIView {
         let artSize = artBlurBox.bounds.size, botSize = bottomBox.bounds.size
         guard artSize.width > 0, botSize.width > 0, (artSize, botSize) != blurSizes else { return }
         blurSizes = (artSize, botSize)
-        if Self.variableBlur(artBlurBox, radius: 14, size: artSize, stops: [(0, 0), (0.78, 0), (0.9, 0.55), (1, 1)]) {
+        // Version haute : flou à partir de 74 % (≈ 385 pt sur 520, mesuré sur Apple Music) ; carrée : 78 %.
+        let s0: CGFloat = aspect > 1.1 ? 0.74 : 0.78
+        if Self.variableBlur(artBlurBox, radius: 14, size: artSize, stops: [(0, 0), (s0, 0), (s0 + 0.12, 0.55), (1, 1)]) {
             artBlurBox.mask = nil
         } else {
             artBlurBox.mask = artBlurMask
@@ -169,18 +192,19 @@ final class AMMotionStageView: UIView {
 struct AMMotionStage: UIViewRepresentable {
     let url: URL
     let size: CGFloat
+    var aspect: CGFloat = 1
     let top: CGFloat
     let below: CGFloat
 
     func makeUIView(context: Context) -> AMMotionStageView {
         let v = AMMotionStageView()
-        v.size = size; v.top = top; v.below = below
+        v.size = size; v.aspect = aspect; v.top = top; v.below = below
         v.load(url)
         return v
     }
 
     func updateUIView(_ v: AMMotionStageView, context: Context) {
-        v.size = size; v.top = top; v.below = below
+        v.size = size; v.aspect = aspect; v.top = top; v.below = below
         v.load(url)
     }
 }

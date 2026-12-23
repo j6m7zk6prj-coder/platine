@@ -6,7 +6,22 @@ struct LyricLine: Identifiable, Equatable {
     let id: Int
     let time: Double
     let text: String
+    /// Mots synchronisés un par un (paroles « mot par mot », TTML ou LRC enrichi). Vide : ligne entière.
+    var words: [LyricWord] = []
+    /// Fin de la ligne, si le fichier la donne.
+    var end: Double? = nil
+    /// Deuxième voix d'un duo : alignée à droite, comme dans Apple Music.
+    var duet = false
+    /// Chœurs (voix de fond), affichés plus petits sous la ligne.
+    var background: [LyricWord] = []
     var isInterlude: Bool { text.isEmpty }
+}
+
+/// Un mot (ou une syllabe) avec son début et sa fin.
+struct LyricWord: Equatable {
+    let text: String
+    let start: Double
+    let end: Double
 }
 
 extension UTType {
@@ -21,14 +36,17 @@ enum LyricsParser {
 
     /// Vrai si le texte contient des repères de temps.
     static func isSynced(_ raw: String) -> Bool {
+        if TTMLParser.looksLikeTTML(raw) { return true }
         let ns = raw as NSString
         return timeTag.numberOfMatches(in: raw, range: NSRange(location: 0, length: min(ns.length, 4000))) >= 2
     }
 
     /// Renvoie les lignes triées par temps, ou nil si ce ne sont pas des paroles synchronisées.
     static func parse(_ raw: String) -> [LyricLine]? {
+        if TTMLParser.looksLikeTTML(raw) { return TTMLParser.parse(raw) }
         var offset = 0.0
         var entries: [(Double, String)] = []
+        var wordMap: [String: [LyricWord]] = [:]
 
         for rawLine in raw.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -43,7 +61,8 @@ enum LyricsParser {
             let matches = timeTag.matches(in: line, range: range)
             guard let last = matches.last else { continue }
             var text = ns.substring(from: last.range.location + last.range.length)
-            // Repères par mot (LRC enrichi) : on les retire.
+            // Repères par mot (LRC enrichi) : on garde le temps de chaque mot.
+            let words = Self.enhancedWords(text)
             text = text.replacingOccurrences(of: #"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>"#, with: "", options: .regularExpression)
             text = text.trimmingCharacters(in: .whitespaces)
 
@@ -55,7 +74,9 @@ enum LyricsParser {
                     let digits = ns.substring(with: m.range(at: 3))
                     fraction = (Double(digits) ?? 0) / pow(10, Double(digits.count))
                 }
-                entries.append((minutes * 60 + seconds + fraction, text))
+                let t = minutes * 60 + seconds + fraction
+                entries.append((t, text))
+                if !words.isEmpty { wordMap["\(t)|\(text)"] = words }
             }
         }
 
@@ -75,10 +96,149 @@ enum LyricsParser {
         }
 
         return cleaned.enumerated().map { i, e in
-            LyricLine(id: i, time: max(0, e.0 - offset), text: e.1)
+            let w = (wordMap["\(e.0)|\(e.1)"] ?? []).map {
+                LyricWord(text: $0.text, start: max(0, $0.start - offset), end: max(0, $0.end - offset))
+            }
+            return LyricLine(id: i, time: max(0, e.0 - offset), text: e.1, words: w, end: w.last?.end)
         }
     }
 
+    private static let wordTag = try! NSRegularExpression(pattern: #"<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>"#)
+
+    /// « <00:12.10>Je <00:12.40>suis <00:12.90> » → mots avec leurs temps (le dernier repère ferme le dernier mot).
+    static func enhancedWords(_ text: String) -> [LyricWord] {
+        let ns = text as NSString
+        let ms = wordTag.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        guard ms.count >= 2 || (ms.count == 1 && ms[0].range.location == 0) else { return [] }
+        func time(_ m: NSTextCheckingResult) -> Double {
+            let mi = Double(ns.substring(with: m.range(at: 1))) ?? 0
+            let se = Double(ns.substring(with: m.range(at: 2))) ?? 0
+            var fr = 0.0
+            if m.range(at: 3).location != NSNotFound {
+                let d = ns.substring(with: m.range(at: 3)); fr = (Double(d) ?? 0) / pow(10, Double(d.count))
+            }
+            return mi * 60 + se + fr
+        }
+        var out: [LyricWord] = []
+        for (k, m) in ms.enumerated() {
+            let from = m.range.location + m.range.length
+            let to = k + 1 < ms.count ? ms[k + 1].range.location : ns.length
+            let w = ns.substring(with: NSRange(location: from, length: max(0, to - from)))
+            guard !w.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            let s = time(m)
+            let e = k + 1 < ms.count ? time(ms[k + 1]) : s + 0.6
+            out.append(LyricWord(text: w, start: s, end: max(e, s + 0.05)))
+        }
+        return out
+    }
+}
+
+/// Paroles TTML (le format d'Apple Music et de la base AMLL TTML DB) : mot par mot, duos, chœurs.
+enum TTMLParser {
+    static func looksLikeTTML(_ raw: String) -> Bool {
+        raw.prefix(600).contains("<tt") && raw.contains("<p")
+    }
+
+    /// « 1:02.345 », « 62.345 », « 0:01:02.345 » ou « 62.3s » → secondes.
+    static func time(_ s: String?) -> Double? {
+        guard var s = s?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        if s.hasSuffix("s") { s.removeLast() }
+        let parts = s.split(separator: ":").map { Double($0) ?? 0 }
+        return parts.reduce(0) { $0 * 60 + $1 }
+    }
+
+    static func parse(_ raw: String) -> [LyricLine]? {
+        guard let data = raw.data(using: .utf8) else { return nil }
+        let d = Delegate()
+        let p = XMLParser(data: data)
+        p.delegate = d
+        guard p.parse() || !d.lines.isEmpty else { return nil }
+        var lines = d.lines.sorted { $0.time < $1.time }
+        guard !lines.isEmpty else { return nil }
+        // Intro instrumentale : des points d'attente.
+        if let f = lines.first, f.time > 4 { lines.insert(LyricLine(id: 0, time: 0, text: ""), at: 0) }
+        // Longues pauses entre deux lignes : des points d'attente aussi.
+        var out: [LyricLine] = []
+        for (i, l) in lines.enumerated() {
+            out.append(l)
+            if i + 1 < lines.count, let e = l.end, lines[i + 1].time - e > 6, !l.isInterlude {
+                out.append(LyricLine(id: 0, time: e + 0.3, text: ""))
+            }
+        }
+        return out.enumerated().map { i, l in
+            LyricLine(id: i, time: l.time, text: l.text, words: l.words, end: l.end, duet: l.duet, background: l.background)
+        }
+    }
+
+    private final class Delegate: NSObject, XMLParserDelegate {
+        var lines: [LyricLine] = []
+        private var inP = false
+        private var pBegin = 0.0, pEnd = 0.0, duet = false
+        private var words: [LyricWord] = [], bg: [LyricWord] = []
+        private var spanStack: [(begin: Double?, end: Double?, bg: Bool, text: String)] = []
+        private var agents: [String: String] = [:]
+        private var loose = ""
+
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
+                    attributes a: [String: String] = [:]) {
+            let local = name.split(separator: ":").last.map(String.init) ?? name
+            switch local {
+            case "agent":
+                if let id = a["xml:id"] { agents[id] = a["type"] ?? "person" }
+            case "p":
+                inP = true
+                pBegin = TTMLParser.time(a["begin"]) ?? 0
+                pEnd = TTMLParser.time(a["end"]) ?? pBegin
+                let agent = a["ttm:agent"] ?? ""
+                duet = agent == "v2" || agent == "v2000"
+                words = []; bg = []; loose = ""
+            case "span" where inP:
+                let isBG = a["ttm:role"] == "x-bg" || (spanStack.last?.bg ?? false)
+                spanStack.append((TTMLParser.time(a["begin"]), TTMLParser.time(a["end"]), isBG, ""))
+            default: break
+            }
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) {
+            guard inP else { return }
+            if spanStack.isEmpty {
+                // Espace entre deux mots : on l'accroche au mot précédent.
+                if string.contains(" "), let last = words.popLast() {
+                    words.append(LyricWord(text: last.text + " ", start: last.start, end: last.end))
+                } else { loose += string }
+            } else {
+                spanStack[spanStack.count - 1].text += string
+            }
+        }
+
+        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            let local = name.split(separator: ":").last.map(String.init) ?? name
+            if local == "span", inP, let s = spanStack.popLast() {
+                if let b = s.begin, !s.text.isEmpty {
+                    let w = LyricWord(text: s.text, start: b, end: s.end ?? b + 0.3)
+                    if s.bg { bg.append(w) } else { words.append(w) }
+                } else if !s.text.isEmpty, !spanStack.isEmpty {
+                    spanStack[spanStack.count - 1].text += s.text
+                }
+            } else if local == "p", inP {
+                inP = false
+                var ws = words
+                if ws.isEmpty, !loose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ws = [LyricWord(text: loose.trimmingCharacters(in: .whitespacesAndNewlines), start: pBegin, end: pEnd)]
+                }
+                let text = ws.map(\.text).joined().trimmingCharacters(in: .whitespaces)
+                guard !text.isEmpty else { return }
+                let bgClean = bg.map { LyricWord(text: $0.text.replacingOccurrences(of: "(", with: "").replacingOccurrences(of: ")", with: ""),
+                                                 start: $0.start, end: $0.end) }
+                lines.append(LyricLine(id: lines.count, time: ws.first?.start ?? pBegin, text: text, words: ws,
+                                       end: max(pEnd, ws.last?.end ?? pEnd), duet: duet, background: bgClean))
+            }
+        }
+    }
+
+}
+
+extension LyricsParser {
     /// Paroles sans les repères de temps (pour la recherche et l'affichage simple).
     static func plainText(_ raw: String) -> String {
         guard isSynced(raw), let lines = parse(raw) else { return raw }

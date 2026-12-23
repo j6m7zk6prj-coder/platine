@@ -18,7 +18,7 @@ jobs:
       - name: Ranger les fichiers
         run: |
           mkdir -p Platine/Assets.xcassets/AppIcon.appiconset
-          for f in *.swift; do [ -e "$f" ] && mv "$f" Platine/; done
+          for f in *.swift *.metal; do [ -e "$f" ] && mv "$f" Platine/; done
           rm -f Contents.json "Contents (1).json"
           echo '{ "info" : { "author" : "xcode", "version" : 1 } }' > Platine/Assets.xcassets/Contents.json
           icon_set () {
@@ -150,6 +150,21 @@ jobs:
           shot 07-accueil -screen home
           shot 08-bibliotheque -screen library
           shot 09-recherche -screen search
+          shot 10-playlist -screen playlist
+          shot 11-lecteur-haut -screen player -motion -tall
+          sleep 4
+          shot 11-lecteur-haut -screen player -motion -tall
+          shot 12-album-haut -screen album -motion -tall
+          # Vidéo des paroles (comparaison image par image avec les enregistrements d'Apple Music).
+          xcrun simctl terminate "$UDID" com.platine.player 2>/dev/null || true
+          xcrun simctl launch "$UDID" com.platine.player -demo -screen lyrics -motion
+          sleep 5
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force shots/paroles.mp4 &
+          REC=$!
+          sleep 16
+          kill -INT $REC || true
+          wait $REC || true
+          shot 13-paroles-fin -screen lyrics -motion
           ls -la shots
 
       - name: Envoyer les captures (branche screenshots)
