@@ -57,6 +57,8 @@ jobs:
           if [ -z "$XC" ]; then XC=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1); fi
           sudo xcode-select -s "$XC"
           xcodebuild -version
+          # Xcode 26 : le compilateur Metal (pour le fond fluide) se télécharge à part.
+          xcodebuild -downloadComponent MetalToolchain || true
 
       - name: Modèle de séparation voix / instrumental
         run: |
